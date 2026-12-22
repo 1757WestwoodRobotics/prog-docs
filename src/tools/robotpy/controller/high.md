@@ -1,49 +1,79 @@
-# Higher order controllers
+# Higher-Order Controllers
 
-Higher-order controllers are controllers that use more than just the error, the sum of the errors, and the rate of change of the error to calculate the output. These controllers can be used for more complex systems that cannot be controlled effectively with a simple PID or PIDF controller.
+Once you are comfortable with PID, PIDF, and Profiled PID, you may encounter two advanced controller families in FRC:
+1. **LQR (Linear-Quadratic Regulator):** Uses a physics model (`wpimath.Models`) to automatically pick optimal feedback gains rather than guessing `kp` and `kd` by hand. *(Requires `numpy`.)*
+2. **Holonomic Swerve Controllers:** Combines three PID controllers (`x`, `y`, and heading `theta`) with velocity feedforward so a swerve drive can move and spin to an exact field pose simultaneously.
 
-Some examples of higher-order controllers include:
+> **Note:** On Team 1757's competition robot, `PPHolonomicDriveController` (PathPlanner) already implements holonomic swerve tracking for you!
 
--   **State-space controllers:** These controllers use a mathematical model of the system to calculate the optimal output.
--   **Fuzzy logic controllers:** These controllers use a set of rules to calculate the output, rather than a mathematical formula.
--   **Neural network controllers:** These controllers use a neural network to learn the optimal control law for the system.
-
-Higher-order controllers can be very powerful, but they can also be more difficult to design and tune than simple PID controllers.
-
-### Example: 4-Wheel Swerve Drive Holonomic Path Planning Controller
-
-A holonomic path planning controller for a 4-wheel swerve drive is a good example of a higher-order controller. This type of controller is responsible for calculating the desired state of each of the four swerve modules (i.e., the angle and speed of each wheel) in order to follow a given trajectory.
-
-Here is an example of a holonomic path planning controller for a 4-wheel swerve drive:
+## 1. Computing Optimal Gains with LQR (`LinearQuadraticRegulator_1_1`)
 
 ```python
-import wpilib
-import wpilib.controller
-import wpilib.kinematics
+from wpimath import DCMotor, LinearQuadraticRegulator_1_1, Models
 
-class SwerveController:
-    def __init__(self, kinematics, x_controller, y_controller, angle_controller):
-        self.kinematics = kinematics
-        self.x_controller = x_controller
-        self.y_controller = y_controller
-        self.angle_controller = angle_controller
+# Describe the flywheel physics (Kraken X60, inertia, gearing)
+flywheel_plant = Models.flywheel(DCMotor.kraken_x60(), j=0.001, gearing=1.0)
 
-    def calculate(self, current_pose, desired_state):
-        # Calculate the feedforward from the desired state
-        ff = self.kinematics.toSwerveModuleStates(desired_state)
-
-        # Calculate the feedback from the PID controllers
-        x_feedback = self.x_controller.calculate(current_pose.X(), desired_state.pose.X())
-        y_feedback = self.y_controller.calculate(current_pose.Y(), desired_state.pose.Y())
-        angle_feedback = self.angle_controller.calculate(current_pose.rotation().radians(), desired_state.pose.rotation().radians())
-
-        # Combine the feedforward and feedback
-        chassis_speeds = wpilib.kinematics.ChassisSpeeds(x_feedback, y_feedback, angle_feedback)
-
-        # Convert the chassis speeds to swerve module states
-        swerve_module_states = self.kinematics.toSwerveModuleStates(chassis_speeds)
-
-        return swerve_module_states
+# Tradeoff: tolerates ~10 rad/s error vs. up to 12 V battery effort
+lqr = LinearQuadraticRegulator_1_1(
+    flywheel_plant,
+    qelems=(10.0,),
+    relems=(12.0,),
+    dt=0.02,
+)
+optimal_gain_k = lqr.K()
 ```
 
-For a complete example of a 4-wheel swerve drive holonomic path planning controller, see the `swerve-bot` example in the `robotpy-examples` repository on GitHub: [https://github.com/robotpy/robotpy-examples/tree/main/swerve-bot](https://github.com/robotpy/robotpy-examples/tree/main/swerve-bot)
+## 2. How a Holonomic Swerve Controller Works Under the Hood
+
+```python
+import math
+from wpimath import (
+    ChassisVelocities,
+    PIDController,
+    Pose2d,
+    SwerveDrive4Kinematics,
+    SwerveModuleVelocity,
+)
+
+
+class HolonomicSwerveController:
+    def __init__(
+        self,
+        kinematics: SwerveDrive4Kinematics,
+        x_pid: PIDController,
+        y_pid: PIDController,
+        theta_pid: PIDController,
+    ) -> None:
+        self.kinematics = kinematics
+        self.x_pid = x_pid
+        self.y_pid = y_pid
+        self.theta_pid = theta_pid
+        self.theta_pid.enable_continuous_input(-math.pi, math.pi)
+
+    def calculate(
+        self,
+        current_pose: Pose2d,
+        target_pose: Pose2d,
+        ff_vx: float = 0.0,
+        ff_vy: float = 0.0,
+        ff_omega: float = 0.0,
+    ) -> tuple[SwerveModuleVelocity, ...]:
+        vx = ff_vx + self.x_pid.calculate(current_pose.x, target_pose.x)
+        vy = ff_vy + self.y_pid.calculate(current_pose.y, target_pose.y)
+        omega = ff_omega + self.theta_pid.calculate(
+            current_pose.rotation().radians(),
+            target_pose.rotation().radians(),
+        )
+
+        field_speeds = ChassisVelocities(vx, vy, omega)
+        robot_speeds = field_speeds.to_robot_relative(current_pose.rotation())
+        return self.kinematics.to_swerve_module_velocities(robot_speeds)
+```
+
+## Official Documentation
+
+- [WPILib State-Space & LQR Introduction](https://docs.wpilib.org/en/stable/docs/software/advanced-controls/state-space/state-space-intro.html)
+- [PathPlanner](../pp.md)
+
+{{#authors lmaxwell24}}

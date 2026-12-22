@@ -1,161 +1,66 @@
 # Controllers
 
-Controllers are algorithms that automatically adjust system outputs to achieve desired behaviors. In robotics, they're essential for precise motion control, maintaining setpoints, and responding to disturbances. RobotPy provides several controller types, each suited for different applications.
+## Why Do We Need Closed-Loop Controllers?
 
-## Control Theory Fundamentals
+Suppose you tell an elevator motor *"run at 30% power"* until it reaches the top scoring level. What happens?
+- On a full battery, it slams into the top hard stop.
+- On a half-drained battery—or carrying a heavy game piece—it stalls halfway up!
+
+A **closed-loop controller** constantly compares **where you want to be** (*setpoint*) against **where your sensor says you actually are** (*feedback*) and adjusts motor voltage automatically every 20 ms (or 1,000 Hz on a `TalonFX`).
 
 ```mermaid
 flowchart LR
-    A[Reference/Setpoint] --> B[Controller]
-    B --> C[Plant/System]
-    C --> D[Output]
-    C --> E[Sensor]
-    E --> F[Feedback]
-    F --> G[Error Calculator]
-    A --> G
-    G --> B
-    
-    subgraph "Closed Loop Control"
-        B
-        C
-        E
-        F
-        G
-    end
-    
-    style A fill:#e1f5fe
-    style D fill:#e8f5e8
-    style G fill:#fff3e0
+    A[Setpoint r] --> G[Error e = r - y]
+    Y[Sensor y] --> G
+    G --> B[Controller]
+    B --> C[Motor]
+    C --> Y
 ```
 
-### Key Concepts
+## Which Controller Should You Pick? (Step-by-Step Progression)
 
-- **Plant**: The system being controlled (motor, elevator, drivetrain)
-- **Setpoint**: Desired output value (target position, velocity)
-- **Error**: Difference between setpoint and actual output
-- **Feedback**: Measured system output (encoder, gyro, vision)
-- **Control Signal**: Controller output to the plant
+| Controller | Intuition (Plain English) | Best Use Cases |
+|---|---|---|
+| **[Bang-Bang](./bang.md)** | *"Too slow? Full gas! Fast enough? Coast!"* | Heavy shooter flywheels |
+| **[PID](./pid.md)** | *"Push harder when far away, slow down smoothly as we arrive"* | Heading lock, simple positioning |
+| **[PIDF](./pidf.md)** | *"Use physics feedforward to hold against gravity/friction, PID cleans up the rest"* | Elevators, arms, precision flywheels |
+| **[Profiled PID](./profiled.md)** | *"Cap max speed and acceleration so tall arms don't whip or slam"* | Elevators, arms, turrets |
+| **[LTV Trajectory](./ramsette.md)** | *"Keep a tank robot on a curved field path"* | Tank/differential drivetrains |
+| **[Higher-Order (LQR / Swerve)](./high.md)** | *"Optimal multi-state math & 3-axis swerve path tracking"* | State-space flywheels & swerve auto |
 
-### Controller Types Comparison
-
-| Controller | Complexity | Tuning Effort | Best Use Cases | Steady-State Error |
-|------------|------------|---------------|----------------|--------------------|
-| **Bang-Bang** | Very Low | None | Binary states, simple mechanisms | High |
-| **PID** | Medium | Moderate | Position/velocity control | Low (with I term) |
-| **PIDF** | Medium-High | High | Systems with known dynamics | Very Low |
-| **Profiled PID** | High | High | Smooth motion profiles | Very Low |
-
-## System Response Characteristics
-
-```mermaid
-xychart-beta
-    title "Step Response Comparison"
-    x-axis [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    y-axis "Output" 0 --> 1.4
-    line "Well-Tuned PID" [0, 0.6, 0.95, 1.05, 1.02, 1.0, 0.99, 1.0, 1.0, 1.0, 1.0]
-    line "Oscillatory" [0, 0.8, 1.2, 0.9, 1.1, 0.95, 1.05, 0.98, 1.02, 0.99, 1.01]
-    line "Sluggish" [0, 0.2, 0.4, 0.6, 0.75, 0.85, 0.92, 0.96, 0.98, 0.99, 1.0]
-```
-
-### Performance Metrics
-
-- **Rise Time**: Time to reach 90% of setpoint
-- **Settling Time**: Time to stay within ±5% of setpoint
-- **Overshoot**: Peak value beyond setpoint
-- **Steady-State Error**: Final error after settling
-
-## Controller Selection Guide
-
-### Bang-Bang Controller
-- **When to use**: Binary operations, systems with hysteresis
-- **Examples**: Compressors, simple intakes, binary mechanisms
-- **Advantages**: Simple, robust, fast response
-- **Disadvantages**: Oscillation, wear, inefficiency
-
-### PID Controller
-- **When to use**: Continuous control, position/velocity regulation
-- **Examples**: Arm positioning, shooter speed, drivetrain heading
-- **Advantages**: Versatile, well-understood, handles disturbances
-- **Disadvantages**: Requires tuning, can be sluggish
-
-### PIDF Controller
-- **When to use**: Systems with known dynamics, gravity compensation
-- **Examples**: Elevators, arms against gravity, flywheels
-- **Advantages**: Fast response, reduced steady-state error
-- **Disadvantages**: Requires system modeling, complex tuning
-
-## Tuning Process Overview
-
-```mermaid
-flowchart TD
-    A[Start with P-only] --> B[Increase P until oscillation]
-    B --> C[Reduce P by 50%]
-    C --> D[Add D to reduce overshoot]
-    D --> E[Add I to eliminate steady-state error]
-    E --> F[Add F for known disturbances]
-    F --> G[Fine-tune all parameters]
-    
-    G --> H{Satisfactory?}
-    H -->|No| I[Adjust parameters]
-    I --> G
-    H -->|Yes| J[Document final gains]
-    
-    style A fill:#e1f5fe
-    style J fill:#e8f5e8
-```
-
-## Implementation in RobotPy
-
-### Basic Controller Usage Pattern
+## Minimal RobotPy 2027 Pattern
 
 ```python
-# Standard pattern for controller implementation
-class ControlledSubsystem(commands2.SubsystemBase):
-    def __init__(self):
+from commands2 import Subsystem
+import wpilib
+from wpimath import PIDController
+
+
+class ControlledSubsystem(Subsystem):
+    def __init__(self) -> None:
         super().__init__()
-        self.motor = ctre.WPI_TalonFX(1)
-        self.encoder = self.motor.getSelectedSensorPosition
-        
-        # Choose appropriate controller
-        self.controller = wpilib.PIDController(
-            kP=0.1, kI=0.0, kD=0.0
-        )
-        
-        # Set constraints if needed
-        self.controller.setTolerance(0.05)  # 5% tolerance
-        
-    def periodic(self):
-        # Run controller every 20ms
-        if self.controller.getSetpoint() != 0:
-            output = self.controller.calculate(self.encoder())
-            self.motor.set(output)
-    
-    def setSetpoint(self, setpoint):
-        self.controller.setSetpoint(setpoint)
-    
-    def atSetpoint(self):
-        return self.controller.atSetpoint()
+        self.motor = wpilib.PWMMotorController(0)
+        self.encoder = wpilib.QuadratureEncoder(0, 1)
+
+        self.controller = PIDController(kp=0.1, ki=0.0, kd=0.0)
+        self.controller.set_tolerance(0.05)
+
+    def periodic(self) -> None:
+        output = self.controller.calculate(self.encoder.get_distance())
+        self.motor.set_throttle(max(-1.0, min(1.0, output)))
+
+    def set_setpoint(self, setpoint: float) -> None:
+        self.controller.set_setpoint(setpoint)
+
+    def at_setpoint(self) -> bool:
+        return self.controller.at_setpoint()
 ```
 
-## Advanced Topics
+> **Onboard vs. Python Loops:** When using `TalonFX` or `SparkMax`, prefer running PID / Motion Magic onboard the motor controller (1,000 Hz+ loop rate) for wheels, arms, and elevators, and use `wpimath` controllers in Python for robot heading and field pose control.
 
-The following pages provide detailed coverage of each controller type:
+## Official Documentation
 
-- **[Bang-Bang](./bang.md)**: Simple on/off control with hysteresis
-- **[PID Control](./pid.md)**: Proportional-Integral-Derivative control theory and tuning
-- **[PIDF Control](./pidf.md)**: Feedforward-enhanced PID for improved performance
-- **[Ramsete](./ramsette.md)**: Nonlinear trajectory following for differential drive
-- **[Higher-Order Controllers](./high.md)**: Advanced techniques for complex systems
+- [WPILib Control System Overview](https://docs.wpilib.org/en/stable/docs/software/advanced-controls/introduction/index.html)
+- [RobotPy `wpimath` Controllers](https://robotpy.readthedocs.io/en/stable/wpimath/index.html)
 
-## Competition Considerations
-
-### Robustness
-- Test controllers under varying battery voltage
-- Validate performance with different game piece loads
-- Ensure graceful degradation when sensors fail
-
-### Tuning Strategy
-- Start conservative for safety
-- Tune on actual robot, not simulation
-- Document all gains and their testing conditions
-- Have backup parameter sets for different scenarios
+{{#authors lmaxwell24}}

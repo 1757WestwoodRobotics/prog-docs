@@ -1,56 +1,35 @@
-# Ramsete
+# Trajectory Tracking (LTV Unicycle / Legacy Ramsete)
 
-The Ramsete controller is a controller that is specifically designed for path following with a differential drivetrain. It is a nonlinear controller that is able to track a path with a high degree of accuracy, even in the presence of disturbances.
+## What Is This For?
 
-The Ramsete controller works by calculating the error between the robot's current pose and the desired pose on the path. It then uses this error to calculate the linear and angular velocities that will move the robot closer to the path.
+If you build a **differential (tank) drivetrain** (left wheels + right wheels, like a KitBot), driving along a curved autonomous path requires adjusting forward speed and turning rate together so the robot stays on the curve.
 
-WPILib provides a `RamseteCommand` that makes it easy to use the Ramsete controller.
+In older WPILib versions, teams used `RamseteController` and `commands2.RamseteCommand`. In RobotPy 2027, those were replaced by **`wpimath.LTVUnicycleController`**, which tracks curved trajectories more cleanly across slow and fast speeds.
 
-### Example: Following a Trajectory with RamseteCommand
+> **Do I need this on Team 1757's competition robot?**
+> No—our competition robot uses a **4-corner swerve drive** controlled by [PathPlanner](../pp.md). Read this page only if you are programming a tank/differential drivetrain.
 
-This example shows how to create a trajectory and follow it using `RamseteCommand`.
+## RobotPy 2027 Example (`LTVUnicycleController`)
 
 ```python
-import commands2
-import wpilib.controller
-import wpimath.kinematics
-from wpimath.trajectory import TrajectoryGenerator, TrajectoryConfig
-from wpimath.geometry import Pose2d, Rotation2d
+from wpimath import DifferentialDriveKinematics, LTVUnicycleController, Pose2d
 
-# Assume you have a Drivetrain subsystem with the following:
-# - getPose() -> Pose2d
-# - getWheelSpeeds() -> DifferentialDriveWheelSpeeds
-# - tankDriveVolts(left_volts, right_volts)
-# - kinematics -> DifferentialDriveKinematics
-# from subsystems.drivetrain import Drivetrain
+kinematics = DifferentialDriveKinematics(track_width=0.60)
+controller = LTVUnicycleController(dt=0.02)
+controller.set_tolerance(Pose2d(0.05, 0.05, 0.05))
 
-class MyRobot(wpilib.TimedRobot):
-    def autonomousInit(self):
-        self.drivetrain = Drivetrain() # Your drivetrain subsystem
-        
-        # 1. Create a trajectory to follow
-        config = TrajectoryConfig(maxVelocity=3, maxAcceleration=1.5)
-        config.setKinematics(self.drivetrain.kinematics)
-        trajectory = TrajectoryGenerator.generateTrajectory(
-            start=Pose2d(0, 0, Rotation2d.fromDegrees(0)),
-            interiorWaypoints=[],
-            end=Pose2d(2, 0, Rotation2d.fromDegrees(0)),
-            config=config
-        )
 
-        # 2. Create the RamseteCommand
-        ramsete_command = commands2.RamseteCommand(
-            trajectory, # The trajectory to follow
-            self.drivetrain.getPose, # A function to get the robot's pose
-            wpilib.controller.RamseteController(b=2, zeta=0.7), # The Ramsete controller
-            self.drivetrain.kinematics, # The drivetrain's kinematics
-            self.drivetrain.tankDriveVolts, # A method to control the motors by voltage
-            [self.drivetrain] # The drivetrain subsystem, for requirements
-        )
-
-        # 3. Schedule the command
-        # The command will run and automatically finish when the trajectory is done.
-        ramsete_command.schedule()
+def follow_step(current_pose: Pose2d, desired_pose: Pose2d, desired_vx: float, desired_omega: float):
+    chassis_vel = controller.calculate(
+        current_pose, desired_pose, desired_vx, desired_omega
+    )
+    wheel_vels = kinematics.to_wheel_velocities(chassis_vel)
+    return wheel_vels.left, wheel_vels.right
 ```
 
-For more information, see the RobotPy Ramsete controller documentation: [https://robotpy.readthedocs.io/en/stable/wpilib/wpilib.controller.RamseteController.html](https://robotpy.readthedocs.io/en/stable/wpilib/wpilib.controller.RamseteController.html)
+## Official Documentation
+
+- [WPILib LTV Unicycle Controller](https://docs.wpilib.org/en/stable/docs/software/advanced-controls/trajectories/ltv.html)
+- [PathPlanner](../pp.md)
+
+{{#authors lmaxwell24}}

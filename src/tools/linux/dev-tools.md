@@ -1,149 +1,94 @@
 # Development Tools on Linux for FRC
 
-This page covers core development tools used in a Linux environment for FRC: Git, lazygit, Bash, and SSH. It focuses on practical workflows you’ll use daily when building and deploying robot code.
+This page covers practical daily workflows using **Git**, **`lazygit`**, **Bash**, and **SSH** when developing and deploying RobotPy code.
 
-## Git: Version Control for Teams
+*(New to version control? Start with the full beginner guide in [Git & GitHub](../git.md).)*
 
-Git helps you collaborate, review changes, and maintain a clean history.
+## Git & `lazygit` Quick Workflow
 
-### Essential Setup
+### One-Time Git Identity Setup
 
 ```bash
-# Set your identity (one-time)
 git config --global user.name "Your Name"
 git config --global user.email "you@example.com"
-
-# Recommended: colored, helpful output
-git config --global color.ui auto
 git config --global init.defaultBranch main
-
-# Optional: better logging alias
-git config --global alias.lg "log --oneline --graph --decorate --all"
 ```
 
-### Daily Workflow
+### Feature Branch Workflow
 
 ```bash
-# Clone the repository
-git clone https://github.com/1757WestwoodRobotics/prog-docs
+# Download the repo and sync Python environment
+git clone https://github.com/1757WestwoodRobotics/2027-BioCore.git
+cd 2027-BioCore
+uv sync
 
-# Create a new feature branch
-git checkout -b feature/robotpy-logging
+# Create a feature branch before making changes
+git switch -c feature/intake-subsystem
 
-# Stage and commit changes
-git add src/tools/linux/*.md
-git commit -m "docs(linux): add RoboRIO internals page"
-
-# Rebase with latest main
-git fetch origin
-git rebase origin/main
-
-# Push your branch
-git push -u origin feature/robotpy-logging
+# Stage, commit, and push to GitHub
+git add src/subsystems/intake.py
+git commit -m "Add intake subsystem and IO"
+git push -u origin feature/intake-subsystem
 ```
 
-### Reviewing Changes
+### `lazygit`: Interactive Terminal UI for Git
+
+Instead of typing long `git` commands, run `lazygit` inside VS Code's terminal to view diffs, stage lines, switch branches, and resolve conflicts visually:
 
 ```bash
-# Inspect staged changes
-git diff --staged
+# Install on Linux
+sudo apt install lazygit      # Debian / Ubuntu
+sudo pacman -S lazygit        # Arch Linux
 
-# See recent history
-git lg
-```
-
-## lazygit: TUI for Git
-
-lazygit is a terminal UI that accelerates common Git tasks.
-
-### Installation (examples)
-
-```bash
-# Arch Linux
-sudo pacman -S lazygit
-
-# Debian/Ubuntu
-sudo apt install lazygit
-```
-
-### Usage
-
-```bash
+# Run inside any Git repository
 lazygit
 ```
 
-- Stage/unstage files, commit, rebase, resolve conflicts interactively
-- Quickly view diffs and logs without memorizing commands
-
-## Bash: Your Command-Line Companion
-
-Bash lets you automate tasks and work efficiently.
-
-### Basics You’ll Use Often
+## Bash Basics You'll Use Often
 
 ```bash
-# Navigate
-pwd; ls -la; cd src/tools/linux
+# Navigate and list files
+pwd
+ls -la
+cd src/subsystems
 
-# Search in repository
-grep -R "roborio" -n src
+# Search the codebase quickly (ripgrep or grep)
+rg -n "CANIVORE_BUS" src/
+grep -rn "CANIVORE_BUS" src/
 
-# Create directories & files
-mkdir -p src/tools/linux
-printf "# New Page\n" > src/tools/linux/new-page.md
-
-# Permissions
-chmod +x scripts/deploy.sh
+# Run format/lint checks and simulation
+uv run black --check src && uv run pylint src && uv run mypy src
+uv run robotpy sim
 ```
 
-### Helpful Shortcuts
+### Helpful Aliases (`~/.bashrc` or `~/.zshrc`)
 
 ```bash
-# Use aliases in ~/.bashrc or ~/.zshrc
 alias gs='git status'
-alias gl='git lg'
-alias ll='ls -alF'
+alias lg='lazygit'
+alias rsim='uv run robotpy sim'
+alias rdep='uv run robotpy deploy'
 ```
 
-## SSH: Secure Remote Access
-
-SSH connects you to the RoboRIO and other Linux machines.
-
-### Common RoboRIO Hosts
-
-- mDNS: `roborio-TEAM-frc.local`
-- USB: `172.22.11.2`
-- Ethernet: `10.TE.AM.2`
-
-### Useful Commands
+## SSH: Connecting to the Robot Controller
 
 ```bash
-# Open a shell on the RoboRIO
-ssh admin@roborio-TEAM-frc.local
+# Connect via mDNS (USB or radio)
+ssh admin@roborio-1757-frc.local
 
-# Copy files
-scp ./robot.py admin@roborio-TEAM-frc.local:/home/lvuser/
+# Alternative IPs
+ssh admin@172.22.11.2     # USB tether
+ssh admin@10.17.57.2      # Team 1757 Ethernet / radio static IP
 
-# Forward a local port to remote
-ssh -L 8080:localhost:80 admin@roborio-TEAM-frc.local
+# Copy logs from the robot to your laptop
+scp -r admin@roborio-1757-frc.local:/U/logs ./match_logs/
 
-# Run a remote command
-ssh admin@roborio-TEAM-frc.local "systemctl status robot"
+# Run a single diagnostic command without opening an interactive shell
+ssh admin@roborio-1757-frc.local "df -h && ls -lh /U/logs"
 ```
 
-### SSH Keys (recommended)
+## Team Collaboration Tips
 
-```bash
-ssh-keygen -t ed25519 -C "you@example.com"
-ssh-copy-id admin@roborio-TEAM-frc.local
-```
-
-## Tips for Team Collaboration
-
-- Commit small, logical changes with clear messages
-- Use branches for features and fixes
-- Pull or rebase frequently to avoid large conflicts
-- Use code reviews (PRs) to maintain quality
-
-These tools form the backbone of an efficient Linux-based FRC workflow.
-
+- Commit small, logical changes with clear messages.
+- Test changes in `uv run robotpy sim` and run `black`/`pylint`/`mypy` before opening a Pull Request.
+- Pull from `main` frequently so merge conflicts stay small.

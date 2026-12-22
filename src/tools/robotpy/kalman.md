@@ -1,67 +1,64 @@
-# Kalman filter
+# Kalman Filter (State Estimation)
 
-A Kalman filter is a powerful tool for state estimation. It is a recursive filter that is able to estimate the state of a system, even in the presence of noise and uncertainty. In FRC, Kalman filters can be used for a variety of purposes, such as:
+## What Is a Kalman Filter in Plain English?
 
--   Estimating the robot's position and orientation.
--   Filtering noisy sensor data.
--   Fusing data from multiple sensors.
+Suppose you want to know an elevator's height *and* speed, or your robot's position on the field, **but no single source is perfect**:
+- A **physics prediction** (*"I applied 6 V for 0.02 s, so it probably moved 3 cm"*) is smooth, **but** drifts over time if friction or weight changes.
+- A **sensor measurement** (*encoder or camera*) doesn't drift, **but** has jittery noise or slow updates.
 
-WPILib provides a `LinearSystem` class and a `KalmanFilter` class that work together.
+A **Kalman filter** blends both together automatically: it **predicts** where the mechanism should be, then **corrects** that guess using the sensor—giving more weight to whichever source you say is more trustworthy (`state_std_devs` vs. `measurement_std_devs`).
 
-### Example: Estimating Velocity from Position
-
-Let's say we have a motor with an encoder that measures position, but we also want to know its velocity. We can use a Kalman filter to estimate both position and velocity.
-
-This is a conceptual example. In a real robot, you would use a plant model that matches your system (e.g., from SysId).
-
-```python
-import wpimath.system
-import wpimath.system.plant
-import wpimath.kinematics
-import numpy as np
-
-# Let's model a simple system: a motor with position and velocity states.
-# x = [position, velocity]'
-# We can only measure position. We want to estimate both position and velocity.
-
-# System matrices (for a 50Hz loop, dt=0.02s)
-# These describe how the state changes over time.
-A = np.array([[1, 0.02], [0, 1]])  # State transition matrix
-B = np.array([[0], [0.02]])      # Input matrix (how input affects state)
-C = np.array([[1, 0]])           # Measurement matrix (we only measure position)
-D = np.array([[0]])              # Feedthrough matrix
-
-system = wpimath.system.LinearSystem_2_1_1(A, B, C, D)
-
-# Kalman filter
-# We need to provide standard deviations for process noise and measurement noise.
-# These represent how much we trust our model and our sensor, and need to be tuned.
-process_noise_std_dev = 0.1
-measurement_noise_std_dev = 0.01
-
-kalman_filter = wpimath.kinematics.KalmanFilter_2_1_1(
-    system,
-    [process_noise_std_dev, process_noise_std_dev],  # State standard deviations
-    [measurement_noise_std_dev], # Measurement standard deviations
-    0.02 # dt
-)
-
-# In the robot loop:
-# Get motor voltage (u) and measured position (y)
-voltage = 5.0 # example input
-u = np.array([voltage])
-measured_position = 1.2 # example measurement
-y = np.array([measured_position])
-
-# Predict the next state based on the model and input
-kalman_filter.predict(u, 0.02)
-
-# Correct the state estimate with the new measurement
-kalman_filter.correct(u, y)
-
-# Get the estimated state (position and velocity)
-estimated_position = kalman_filter.getX(0)
-estimated_velocity = kalman_filter.getX(1)
+```mermaid
+flowchart LR
+    U[Applied Voltage u] --> P["Step 1: Predict using Physics Model"]
+    P --> C["Step 2: Blend & Correct with Sensor"]
+    Y[Sensor Measurement y] --> C
+    C --> Out[Smooth Estimate xhat]
 ```
 
-For more information, see the RobotPy Kalman filter documentation: [https://robotpy.readthedocs.io/en/stable/wpilib/wpilib.kinematics.KalmanFilter.html](https://robotpy.readthedocs.io/en/stable/wpilib/wpilib.kinematics.KalmanFilter.html)
+> **Do beginners need to write `KalmanFilter_*` by hand?**
+> Almost never! For drivetrain position, WPILib's `SwerveDrive4PoseEstimator` (covered in [Geometry](./geo.md) and [Sensors](./sensors.md)) already wraps Kalman filtering for you. Reach for `KalmanFilter_*` when doing advanced custom state estimation—and note that WPILib's state-space classes require `numpy` (`uv add numpy`).
+
+## RobotPy 2027 Example (`KalmanFilter_2_1_1`)
+
+In RobotPy 2027, `LinearSystem_2_1_1` and `KalmanFilter_2_1_1` import directly from `wpimath`:
+
+```python
+import numpy as np
+from wpimath import KalmanFilter_2_1_1, LinearSystem_2_1_1
+
+dt = 0.02  # 50 Hz loop
+
+# 2 states [position, velocity], 1 input [voltage], 1 measurement [position]
+A = np.array([[0.0, 1.0], [0.0, -2.0]])
+B = np.array([[0.0], [10.0]])
+C = np.array([[1.0, 0.0]])
+D = np.array([[0.0]])
+
+plant = LinearSystem_2_1_1(A, B, C, D)
+
+# Smaller std dev = higher trust
+kalman_filter = KalmanFilter_2_1_1(
+    plant,
+    state_std_devs=(0.1, 0.5),   # Trust in [position, velocity] model
+    measurement_std_devs=(0.01,), # Trust in position sensor
+    dt=dt,
+)
+
+# Each 20 ms loop:
+u = np.array([5.0])  # Applied voltage
+y = np.array([1.2])  # Measured encoder position
+
+kalman_filter.predict(u, dt)
+kalman_filter.correct(u, y)
+
+estimated_position = kalman_filter.xhat(0)
+estimated_velocity = kalman_filter.xhat(1)
+```
+
+## Official Documentation
+
+- [WPILib State-Space Observers & Kalman Filters](https://docs.wpilib.org/en/stable/docs/software/advanced-controls/state-space/state-space-observers.html)
+- [WPILib Pose Estimators](https://docs.wpilib.org/en/stable/docs/software/kinematics-and-odometry/swerve-drive-odometry.html)
+
+{{#authors lmaxwell24}}

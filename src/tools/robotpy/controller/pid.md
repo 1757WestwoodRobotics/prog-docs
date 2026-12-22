@@ -1,119 +1,69 @@
 # PID Control
 
-A PID (Proportional-Integral-Derivative) controller is a closed-loop control algorithm that computes a control signal from the error between a desired setpoint and the measured process variable. It's widely used in FRC for positioning mechanisms, regulating flywheel speed, and heading control.
+## Why Do We Need PID Instead of Bang-Bang?
 
-## How PID Works
+Bang-bang slams full power all the way to the target—great for a spinning wheel, terrible for positioning an arm or turning a robot to an angle (it will overshoot and bounce forever).
+
+A **PID** controller fixes this by computing a smooth output from three terms based on error `e = setpoint - measurement`:
+
+- **P (Proportional — `kp * e`):** *"How far away am I right now?"* Pushes hard when far, gently when close. Too much `kp` makes the robot overshoot and oscillate.
+- **D (Derivative — `kd * de/dt`):** *"How fast am I approaching?"* Acts like a shock absorber/brake as you approach the target so you don't overshoot. Too much `kd` reacts to sensor noise and makes motors buzz.
+- **I (Integral — `ki * sum(e)`):** *"Have I been stuck slightly short for a while?"* Builds up extra push to fix tiny steady-state errors. Almost always start with `ki = 0`—and for gravity/friction, use [Feedforward (PIDF)](./pidf.md) instead!
 
 ```mermaid
 flowchart TD
-    subgraph "PID Controller"
-        A[Setpoint r] --> E[Error Calculator]
-        Y[Measured Output y] --> E
-        E --> |e = r - y| G[Error Signal]
-        
-        G --> P["Proportional\nKp × e"]
-        G --> I["Integral\nKi × ∫e dt"]
-        G --> D["Derivative\nKd × de/dt"]
-        
-        P --> S["Σ"]
-        I --> S
-        D --> S
-    end
-    
-    S --> |Control Signal u| M[Motor/Actuator]
-    M --> Plant[Physical System]
-    Plant --> |Feedback| Y
-    
-    style A fill:#e1f5fe
-    style Y fill:#f3e5f5
-    style P fill:#e8f5e8
-    style I fill:#fff3e0
-    style D fill:#fce4ec
-    style S fill:#f1f8e9
+    A[Setpoint r] --> E[Error e = r - y]
+    Y[Sensor y] --> E
+    E --> P["P: Push toward target"]
+    E --> D["D: Brake before overshooting"]
+    E --> I["I: Nudge out small steady error"]
+    P --> S[Sum Output]
+    D --> S
+    I --> S
 ```
 
-### PID Response Characteristics
+## Practical FRC Tuning Order (Always Do This in Order!)
 
-```mermaid
-xychart-beta
-    title "PID Component Contributions Over Time"
-    x-axis "Time" [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    y-axis "Output" -0.5 --> 1.5
-    line "Setpoint" [0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
-    line "P Term" [0, 0.8, 0.3, 0.1, 0.05, 0.02, 0.01, 0.005, 0, 0, 0]
-    line "I Term" [0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.65, 0.7, 0.72, 0.73, 0.74]
-    line "D Term" [0, 0.2, -0.1, -0.05, -0.02, -0.01, 0, 0, 0, 0, 0]
-    line "Total Output" [0, 1.1, 0.45, 0.45, 0.53, 0.61, 0.66, 0.705, 0.72, 0.73, 0.74]
-```
+1. **Start with `kp` small, `ki = 0`, `kd = 0`:** Increase `kp` slowly until the mechanism responds briskly with slight overshoot/oscillation, then back down ~30%.
+2. **Add `kd`:** Increase `kd` until overshoot disappears and it settles cleanly.
+3. **Add `ki` only if needed:** If friction leaves it consistently 1–2° short, add a tiny `ki` with `set_integrator_range(...)` so `I` doesn't wind up out of control.
 
-- **Proportional (Kp·e)**: Reacts to present error. Too high → oscillation; too low → sluggish.
-- **Integral (Ki·∫e)**: Eliminates steady-state error by accumulating past errors. Too high → windup and overshoot.
-- **Derivative (Kd·de/dt)**: Predicts future error to damp oscillations. Too high → noise amplification.
-
-## Tuning Strategy (Practical FRC Approach)
-
-1. Start with Kp only; increase until oscillations begin, then back off 30–50%.
-2. Add Kd to reduce overshoot and dampen oscillations.
-3. Add Ki slowly to remove steady-state error (watch for windup).
-4. Set output limits and integral range to prevent windup.
-
-```mermaid
-sequenceDiagram
-    participant Dev as Developer
-    participant Robot as Robot
-    Dev->>Robot: Set Kp = K, Ki = 0, Kd = 0
-    Robot-->>Dev: Observe Overshoot/Oscillation
-    Dev->>Robot: Reduce Kp, Add Kd
-    Robot-->>Dev: Observe Settling
-    Dev->>Robot: Add small Ki
-    Robot-->>Dev: Steady-State Error eliminated
-```
-
-## Anti-Windup and Practical Considerations
-
-- Set `integrator range` to accumulate I only near the setpoint.
-- Clamp controller output to motor limits (e.g., -1 to 1).
-- Filter measurement if sensor is noisy (moving average, low-pass).
-- Use `atSetpoint()` tolerance instead of exact equality.
-
-## RobotPy Example (Position Control)
+## RobotPy 2027 Example (`wpimath.PIDController`)
 
 ```python
+import math
+from commands2 import Subsystem
 import wpilib
-import commands2
+from wpimath import PIDController
 
-class Elevator(commands2.SubsystemBase):
-    def __init__(self):
+
+class TurretSubsystem(Subsystem):
+    def __init__(self) -> None:
         super().__init__()
-        self.motor = wpilib.PWMSparkMax(0)
-        self.encoder = wpilib.Encoder(0, 1)
-        
-        self.pid = wpilib.PIDController(kP=0.15, kI=0.0, kD=0.01)
-        self.pid.setTolerance(0.02)  # 2 cm tolerance
-        self.pid.setIntegratorRange(-0.2, 0.2)  # anti-windup
-        
-        self.setpoint = 0.0
-    
-    def periodic(self):
-        output = self.pid.calculate(self.encoder.getDistance(), self.setpoint)
-        # Clamp output to motor safe range
-        output = max(-0.8, min(0.8, output))
-        self.motor.set(output)
-    
-    def goTo(self, height_m):
-        self.setpoint = height_m
-    
-    def atGoal(self):
-        return self.pid.atSetpoint()
+        self.motor = wpilib.PWMMotorController(0)
+        self.encoder = wpilib.QuadratureEncoder(0, 1)
+        self.encoder.set_distance_per_pulse(math.tau / 2048)  # radians per pulse
+
+        self.pid = PIDController(kp=0.5, ki=0.0, kd=0.02)
+        self.pid.set_tolerance(0.03)  # ~1.7 degrees
+        # Essential for angles! Tells PID that +pi and -pi are the same point:
+        self.pid.enable_continuous_input(-math.pi, math.pi)
+        self.target_rad = 0.0
+
+    def periodic(self) -> None:
+        output = self.pid.calculate(self.encoder.get_distance(), self.target_rad)
+        self.motor.set_throttle(max(-0.8, min(0.8, output)))
+
+    def at_goal(self) -> bool:
+        return self.pid.at_setpoint()
 ```
 
-## Common Symptoms and Fixes
+> **Why `enable_continuous_input(-math.pi, math.pi)`?**
+> Without it, rotating from `+175°` to `-175°` would spin the turret `350°` the long way around instead of taking the `10°` shortcut across `180°`!
 
-| Symptom | Likely Cause | Fix |
-|--------|--------------|-----|
-| Oscillation | Kp too high, Kd too low | Reduce Kp, increase Kd |
-| Slow response | Kp too low | Increase Kp |
-| Steady-state error | Ki too low or zero | Add/increase Ki |
-| Sudden jumps | Noisy sensor, Kd too high | Filter sensor, reduce Kd |
+## Official Documentation
 
-For more information, see the RobotPy PID controller documentation: [PIDController](https://robotpy.readthedocs.io/en/stable/wpilib/wpilib.controller.PIDController.html)
+- [WPILib PID Controller Guide](https://docs.wpilib.org/en/stable/docs/software/advanced-controls/controllers/pidcontroller.html)
+- [PIDF (PID + Feedforward)](./pidf.md)
+
+{{#authors lmaxwell24}}

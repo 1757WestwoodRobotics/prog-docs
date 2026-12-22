@@ -1,285 +1,125 @@
-# NetworkTables
+# NetworkTables (NT4)
 
-NetworkTables is a key-value store that is used for communication between the robot and other computers, such as the driver station or a co-processor. It is a simple and easy-to-use way to send and receive data, and it is used extensively in FRC for a variety of purposes, such as:
+## Why Does NetworkTables Exist?
 
--   Sending data from the robot to the driver station for display.
--   Sending commands from the driver station to the robot.
--   Sending data from a co-processor to the robot for processing.
--   Logging structured data for analysis and debugging.
--   Real-time visualization in tools like AdvantageScope.
-
-Data is organized in tables, and can be structured using sub-tables.
-
-## Team 1757 NetworkTables Architecture
-
-Team 1757 uses a structured approach to NetworkTables that supports both real-time monitoring and post-match analysis. The architecture emphasizes type safety, organized data hierarchy, and AdvantageScope compatibility.
+Your robot's computer has no monitor, mouse, or keyboard bolted to it on the competition field. **NetworkTables (NT4)** is WPILib's live shared "bulletin board" over the field network:
+- **The robot posts** numbers, poses, and status flags to named topics (like `/Robot/BatteryVoltage`).
+- **Dashboards** ([Elastic](./elastic.md), [AdvantageScope](./ascope.md)) display them live on the driver station laptop.
+- **Vision cameras** (Limelight, PhotonVision) post detected AprilTag poses for the robot to read.
 
 ```mermaid
-graph TD
-    A[Robot Code] --> B[NetworkTables]
-    B --> C[AdvantageScope]
-    B --> D[SmartDashboard]
-    B --> E[DataLogManager]
-    
-    A --> F[Subsystem Publishers]
-    F --> G[Pose Data]
-    F --> H[Swerve States]
-    F --> I[Motor Data]
-    F --> J[Vision Data]
-    
-    style B fill:#1976d2
-    style C fill:#4caf50
+graph LR
+    A[Robot Code] -->|Publish / Subscribe| B[NT4 Bulletin Board]
+    B --> C[Elastic Dashboard]
+    B --> D[AdvantageScope]
+    E[Limelight / Co-Processor] -->|Tag Poses| B
 ```
 
-### Example: Basic Read/Write
+> **2027 Note:** Older tutorials sometimes show `from networktables import NetworkTables` or `wpilib.SmartDashboard`. Both are obsolete/removed in 2027—always use **`ntcore` (NT4)** or **PyKit** (`Logger.record_output`).
 
-This shows writing a value from the robot and reading it back.
+---
 
-```python
-from networktables import NetworkTables
+## Bite 1: Publishing and Reading One Value (`ntcore`)
 
-# Initialize NetworkTables (on the robot, this is often done for you)
-NetworkTables.initialize()
+In NT4, you create a **publisher** (to write) or **subscriber** (to read) **once in `__init__`**, and then call `.set(...)` or `.get()` inside `periodic()`:
 
-# Get the default table, which is "SmartDashboard"
-# table = NetworkTables.getTable("SmartDashboard")
-
-# It's good practice to put your data in a sub-table
-robot_status_table = NetworkTables.getTable("RobotStatus")
-
-# Write a value to the table
-robot_status_table.putNumber("batteryVoltage", 12.5)
-
-# Read a value from the table, providing a default value
-voltage = robot_status_table.getNumber("batteryVoltage", 0)
-```
-
-### Example: Listening for Changes
-
-You can also listen for changes to values, which is useful for dashboards or co-processors that need to react to robot state changes.
-
-This example would run on a co-processor or dashboard computer.
-
-```python
-from networktables import NetworkTables
-
-# Initialize NetworkTables, connecting to the robot
-NetworkTables.initialize(server='roborio-1757-frc.local')
-
-dashboard_table = NetworkTables.getTable("SmartDashboard")
-arm_table = dashboard_table.getSubTable("Arm")
-
-def arm_setpoint_changed(table, key, value, isNew):
-    if key == "setpoint":
-        print(f"Arm setpoint changed to: {value}")
-        # In a real application, you might use this to update a display
-
-# Add a listener to the "setpoint" key in the "Arm" table
-arm_table.addEntryListener(arm_setpoint_changed, key="setpoint")
-
-# The robot code would write to this entry to change the setpoint
-# arm_table.putNumber("setpoint", 90)
-
-# Keep the script running to listen for changes
-import time
-while True:
-    time.sleep(1)
-```
-
-## Team 1757 Structured Logging Patterns
-
-### Swerve Drive State Logging
-
-Team 1757 uses structured NetworkTables topics for logging complex data types like swerve module states:
+> **Why create publishers in `__init__`, NOT in `periodic()`?**
+> Creating a topic publisher registers a network handle and allocates buffers. Doing that 50 times per second wastes CPU and floods NetworkTables!
 
 ```python
 from ntcore import NetworkTableInstance
-from wpimath.kinematics import SwerveModuleState
-from wpimath.geometry import Pose2d
-from constants.logging import kSwerveActualStatesKey, kSwerveExpectedStatesKey
 
-class DriveSubsystem(Subsystem):
-    def __init__(self):
-        # ... other initialization ...
-        
-        # Create structured topic publishers for AdvantageScope
-        nt = NetworkTableInstance.getDefault()
-        
-        self.swerveStatePublisher = nt.getStructArrayTopic(
-            kSwerveActualStatesKey, SwerveModuleState
-        ).publish()
-        
-        self.swerveStateExpectedPublisher = nt.getStructArrayTopic(
-            kSwerveExpectedStatesKey, SwerveModuleState
-        ).publish()
-        
-        self.robotPosePublisher = nt.getStructTopic(
-            "/robot/pose", Pose2d
-        ).publish()
 
-    def periodic(self):
-        """Log data every robot loop"""
-        # Publish actual swerve module states
-        actualStates = [
-            self.frontLeftModule.getState(),
-            self.frontRightModule.getState(),
-            self.backLeftModule.getState(),
-            self.backRightModule.getState(),
-        ]
-        self.swerveStatePublisher.set(actualStates)
-        
-        # Publish robot pose
-        self.robotPosePublisher.set(self.getPose())
+class BatteryMonitor:
+    def __init__(self) -> None:
+        nt = NetworkTableInstance.get_default()
+        self.voltage_pub = nt.get_double_topic("/Robot/BatteryVoltage").publish()
+        self.ready_pub = nt.get_boolean_topic("/Robot/Ready").publish()
 
-    def applyStates(self, moduleStates):
-        """Log expected states when applying new commands"""
-        frontLeft, frontRight, backLeft, backRight = \
-            SwerveDrive4Kinematics.desaturateWheelSpeeds(
-                moduleStates, kMaxWheelLinearVelocity
-            )
-        
-        # Log what we're commanding the modules to do
-        self.swerveStateExpectedPublisher.set(
-            [frontLeft, frontRight, backLeft, backRight]
-        )
-        
-        # Apply the states to hardware
-        self.frontLeftModule.applyState(frontLeft)
-        # ... apply to other modules
+    def update(self, volts: float, ready: bool) -> None:
+        self.voltage_pub.set(volts)
+        self.ready_pub.set(ready)
 ```
 
-### Constants-Based Key Organization
-
-Team 1757 centralizes NetworkTables keys in constants for maintainability:
+To read a value back (always supplying a safe default in case the sender hasn't published yet):
 
 ```python
-# constants/logging.py
-from util.keyorganization import OptionalValueKeys
+voltage_sub = NetworkTableInstance.get_default().get_double_topic(
+    "/Robot/BatteryVoltage"
+).subscribe(0.0)
 
-kSwerveActualStatesKey = "/swerve/actual_states"
-kSwerveExpectedStatesKey = "/swerve/expected_states"
+current_volts = voltage_sub.get()  # Returns 0.0 until a value arrives
+```
 
-kRobotPoseArrayKeys = OptionalValueKeys(
-    "/robot/pose",
-    "/robot/pose_valid"
+---
+
+## Bite 2: Sending Geometry & Swerve Arrays (`WPIStruct` Topics)
+
+Instead of splitting a `Pose2d` into three separate numbers (`x`, `y`, `deg`), NT4 can send whole WPILib structs directly so AdvantageScope and Elastic draw your robot on the field automatically:
+
+```python
+from ntcore import NetworkTableInstance
+from wpimath import ChassisVelocities, Pose2d, SwerveModuleVelocity
+
+
+class DriveTelemetry:
+    def __init__(self) -> None:
+        nt = NetworkTableInstance.get_default()
+        self.pose_pub = nt.get_struct_topic("/Drive/Pose", Pose2d).publish()
+        self.swerve_pub = nt.get_struct_array_topic(
+            "/Drive/States", SwerveModuleVelocity
+        ).publish()
+        self.speeds_pub = nt.get_struct_topic(
+            "/Drive/Speeds", ChassisVelocities
+        ).publish()
+
+    def update(self, pose: Pose2d, states: list[SwerveModuleVelocity], speeds: ChassisVelocities) -> None:
+        self.pose_pub.set(pose)
+        self.swerve_pub.set(states)
+        self.speeds_pub.set(speeds)
+```
+
+---
+
+## Bite 3: How PyKit Simplifies Most Telemetry
+
+You do **not** need to hand-write `ntcore` publishers for every debug value! Calling PyKit's `Logger.record_output(...)` automatically writes the value to your `.wpilog` file **and** publishes it over NT4 via `NT4Publisher`:
+
+```python
+from pykit.logger import Logger
+
+Logger.record_output("RobotState/EstimatedPose", pose)
+Logger.record_output("Intake/HasGamePiece", True)
+```
+
+Use `ntcore` directly mainly for:
+1. Talking to **Limelight / PhotonVision** tables.
+2. Sending **Elastic** dashboard commands (`/Elastic/SelectedTab`).
+3. Live tuning numbers (`LoggedTunableNumber` under `/Tuning/<key>`).
+
+---
+
+## Bite 4: Reading Every Update with `read_queue()` (For Vision)
+
+If a camera sends 2 updates between robot loops, `.get()` only gives you the newest one. Calling **`.read_queue()`** returns every buffered sample along with its exact NT4 timestamp (in **nanoseconds** in RobotPy 2027):
+
+```python
+botpose_sub = (
+    NetworkTableInstance.get_default()
+    .get_table("limelight-fl")
+    .get_double_array_topic("botpose_orb_wpiblue")
+    .subscribe([])
 )
 
-kDriveVelocityKeys = "/drive/chassis_speeds"
+for sample in botpose_sub.read_queue():
+    timestamp_sec = sample.time * 1e-9  # Nanoseconds -> seconds
+    vals = sample.value
 ```
 
-### Multi-Value Key Organization
+## Official Documentation
 
-For related data that needs validity flags, Team 1757 uses structured key organization:
+- [WPILib NetworkTables (NT4) Guide](https://docs.wpilib.org/en/stable/docs/software/networktables/index.html)
+- [RobotPy `ntcore` API Reference](https://robotpy.readthedocs.io/en/stable/ntcore/index.html)
+- [AdvantageScope](./ascope.md)
 
-```python
-# util/keyorganization.py
-class OptionalValueKeys:
-    def __init__(self, valueKey: str, validKey: str):
-        self.valueKey = valueKey
-        self.validKey = validKey
-
-# Usage in subsystem
-class DriveSubsystem(Subsystem):
-    def __init__(self):
-        nt = NetworkTableInstance.getDefault()
-        
-        self.robotPosePublisher = nt.getStructTopic(
-            kRobotPoseArrayKeys.valueKey, Pose2d
-        ).publish()
-        
-        self.robotPoseValidPublisher = nt.getBooleanTopic(
-            kRobotPoseArrayKeys.validKey
-        ).publish()
-        
-        # Mark pose as valid by default
-        self.robotPoseValidPublisher.set(True)
-
-    def periodic(self):
-        pose = self.getPose()
-        
-        # Only publish if pose is reasonable
-        if self.isPoseValid(pose):
-            self.robotPosePublisher.set(pose)
-            self.robotPoseValidPublisher.set(True)
-        else:
-            self.robotPoseValidPublisher.set(False)
-```
-
-### Data Logging Integration
-
-Team 1757 integrates NetworkTables with WPILib's data logging system:
-
-```python
-# robotcontainer.py
-import wpilib
-
-class RobotContainer:
-    def __init__(self):
-        # ... subsystem initialization ...
-        
-        # Start data logging to USB drive/file system
-        wpilib.DataLogManager.start()
-        
-        # Log NetworkTables data automatically
-        wpilib.DataLogManager.logNetworkTables(True)
-        
-        # Start driver station logging
-        wpilib.DriverStation.startDataLog(wpilib.DataLogManager.getLog())
-        
-        # Suppress joystick warnings in logs
-        wpilib.DriverStation.silenceJoystickConnectionWarning(True)
-```
-
-### AdvantageScope Compatibility
-
-Team 1757's logging is designed for AdvantageScope visualization:
-
-```python
-# Structured arrays for module states
-swerveStates = [SwerveModuleState(), ...] # Array of 4 states
-self.swerveStatePublisher.set(swerveStates)
-
-# Pose data with timestamps
-pose = Pose2d(x, y, rotation)
-self.robotPosePublisher.set(pose)
-
-# Chassis speeds for velocity visualization
-chassisSpeed = ChassisSpeeds(vx, vy, omega)
-self.driveVelocityPublisher.set(chassisSpeed)
-```
-
-### Vision Integration Logging
-
-For vision-based pose estimation, Team 1757 logs both odometry and vision data:
-
-```python
-class VisionSubsystem(Subsystem):
-    def __init__(self):
-        nt = NetworkTableInstance.getDefault()
-        self.visionPosePublisher = nt.getStructTopic(
-            "/vision/robot_pose", Pose2d
-        ).publish()
-        self.visionValidPublisher = nt.getBooleanTopic(
-            "/vision/pose_valid"
-        ).publish()
-
-    def periodic(self):
-        result = self.camera.getLatestResult()
-        if result.hasTargets():
-            pose = result.getBestTarget().getBestCameraToTarget()
-            self.visionPosePublisher.set(pose)
-            self.visionValidPublisher.set(True)
-        else:
-            self.visionValidPublisher.set(False)
-```
-
-## Key Benefits of Team 1757's Approach
-
-1. **Type Safety**: Using struct topics prevents data corruption and provides better tooling support
-2. **Organized Hierarchy**: Clear naming conventions make data easy to find in logs
-3. **Tool Integration**: Direct compatibility with AdvantageScope for analysis
-4. **Validity Tracking**: Separate flags indicate when data is reliable
-5. **Performance**: Efficient binary serialization for complex data types
-6. **Maintainability**: Constants-based organization makes refactoring easier
-
-For more information, see the RobotPy NetworkTables documentation: [https://robotpy.readthedocs.io/en/stable/networktables/networktables.html](https://robotpy.readthedocs.io/en/stable/networktables/networktables.html)
+{{#authors lmaxwell24}}

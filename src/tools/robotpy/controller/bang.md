@@ -1,73 +1,45 @@
 # Bang-Bang Control
 
-Bang-bang (on-off) control switches the actuator fully on or fully off based on the error sign. It's best for systems where precision is not critical or where the plant naturally smooths the control (e.g., with inertia).
+## What Is Bang-Bang Control & Why Use It?
 
-## Behavior
+**Bang-bang** is the simplest closed-loop controller—just like a home thermostat:
+- If the flywheel is slower than your target speed, turn the motor **100% ON**.
+- Once it hits or exceeds the target speed, turn the motor **OFF** (`0.0`).
 
-```mermaid
-flowchart TD
-    A[Setpoint r] --> B[Error e = r - y]
-    Y[Measured Output y] --> B
-    B --> C{e > 0?}
-    C -- Yes --> D[Full Positive Output]
-    C -- No --> E[Full Negative/Off]
-    D --> Plant
-    E --> Plant
-    Plant --> Y
-```
+**Why does it work well on shooter flywheels?** A heavy flywheel has lots of rotational momentum, so shutting power off doesn't stop it immediately—it coasts smoothly, while full power lets it spin right back up quickly after firing a game piece! (For arms or elevators, bang-bang slams back and forth violently, so use [PID](./pid.md) or [Profiled PID](./profiled.md) instead.)
 
-### With Hysteresis (Recommended)
-Hysteresis prevents rapid on/off chatter near the setpoint by defining a deadband region.
+## RobotPy 2027 Example (`wpimath.BangBangController`)
 
-```mermaid
-stateDiagram-v2
-    [*] --> Off
-    Off --> On: error > +threshold
-    On --> Off: error < -threshold
-```
-
-## Pros and Cons
-
-- Pros: Simple, fast to implement, robust to modeling errors
-- Cons: Causes oscillation around setpoint, can induce wear, inefficient
-
-## RobotPy Examples
-
-### Simple On/Off
 ```python
-class Shooter(commands2.SubsystemBase):
-    def __init__(self):
+from commands2 import Subsystem
+import wpilib
+from wpimath import BangBangController
+
+
+class FlywheelShooter(Subsystem):
+    def __init__(self) -> None:
         super().__init__()
-        self.motor = wpilib.PWMSparkMax(3)
-    
-    def shoot(self):
-        self.motor.set(1.0)
-    
-    def stop(self):
-        self.motor.set(0.0)
+        self.motor = wpilib.PWMMotorController(3)
+        self.encoder = wpilib.QuadratureEncoder(4, 5)
+        self.controller = BangBangController(tolerance=1.0)
+        self.target_rps = 0.0
+
+    def set_target_rps(self, rps: float) -> None:
+        self.target_rps = rps
+
+    def periodic(self) -> None:
+        if self.target_rps <= 0.0:
+            self.motor.set_throttle(0.0)
+            return
+        output = self.controller.calculate(self.encoder.get_rate(), self.target_rps)
+        self.motor.set_throttle(output)
+
+    def at_setpoint(self) -> bool:
+        return self.controller.at_setpoint()
 ```
 
-### Bang-Bang with Hysteresis for Velocity
-```python
-class BangBangVelocity:
-    def __init__(self, setpoint_rps: float, threshold: float = 0.5):
-        self.setpoint = setpoint_rps
-        self.threshold = threshold
-    
-    def calculate(self, measured_rps: float) -> float:
-        error = self.setpoint - measured_rps
-        if error > self.threshold:
-            return 1.0  # full power
-        elif error < -self.threshold:
-            return 0.0  # off or negative if bidirectional
-        else:
-            # within deadband, hold last output or choose strategy
-            return 0.0
-```
+## Official Documentation
 
-## When to Use Bang-Bang
-- Binary mechanisms (solenoids are better but conceptually similar)
-- Systems with high inertia (flywheels) as a fallback
-- Temporary control when PID tuning is not yet available
+- [WPILib Bang-Bang Controller](https://docs.wpilib.org/en/stable/docs/software/advanced-controls/controllers/bang-bang-controller.html)
 
-For precision tasks, prefer PID or PIDF.
+{{#authors lmaxwell24}}

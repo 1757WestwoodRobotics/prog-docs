@@ -1,183 +1,135 @@
-# PathPlanner
+# PathPlanner & Autonomous Pathing
 
-PathPlanner is a powerful tool used to create, visualize, and execute autonomous paths for FRC robots. Team 1757 uses PathPlanner extensively for complex autonomous routines and integrates it with their swerve drive control system.
+## Why Not Just Drive Straight Using `WaitCommand`?
 
-## Team 1757 PathPlanner Architecture
+Beginner autonomous routines often say *"drive at 30% power for 2 seconds."* That breaks immediately at competition: a fresh battery drives farther than a low battery, and bumped wheels veer off-course with no way to recover.
 
-Team 1757 uses the latest PathPlanner version with AutoBuilder integration for simplified autonomous routines. The system combines pre-planned paths with dynamically generated waypoints and alliance-aware positioning.
-
-```mermaid
-graph TD
-    A[PathPlanner Desktop App] -->|Export| B[path files in deploy directory]
-    B -->|Loaded by| C[Robot Code]
-    C -->|AutoBuilder| D[PathPlannerAuto]
-    D -->|Commands| E[Autonomous Command Groups]
-    
-    F[RobotContainer] -->|configures| G[Chooser]
-    G -->|selects| E
-    
-    H[Named Commands] -->|registered with| D
-    
-    I[DriveSubsystem] -->|provides| J[Holonomic Controller]
-    J -->|follows| E
-    
-    style A fill:#1976d2
-    style D fill:#4caf50
-```
+**PathPlanner** solves this by letting you draw smooth field paths visually and using **`RobotState` pose feedback** (`Pose2d`) every 20 ms to steer the robot back onto the path automatically—plus mirror paths cleanly for Red vs. Blue alliance!
 
 ```mermaid
 graph TD
-    A[PathPlanner GUI] -->|Generates| B(Path File *.path);
-    B -->|Loaded by| C[Robot Code];
-    C --> D(Ramsete/Swerve Controller);
-    subgraph Robot Loop
-        D -->|Calculates| E{Motor Outputs};
-        E --> F[Drivetrain];
-        F -->|Moves Robot| G(Odometry);
-        G -->|Current Pose| D;
-    end
+    A[PathPlanner Desktop App] -->|Saves files in src/deploy/| B[Path & Auto Files]
+    B -->|Loaded at Boot| C[Autonomous Command]
+    C -->|CommandOpMode| D[Driver Station OpMode Selector]
+    C -->|Target Velocities| E[DriveSubsystem]
+    E -->|Odometry + Vision| F[RobotState Pose2d]
+    F -->|Error Feedback| C
 ```
 
-To use PathPlanner with RobotPy, you need to install the `pathplannerlib` library:
-`pip install pathplannerlib`
+---
 
-### Team 1757 AutoBuilder Configuration
+## Bite 1: Connecting `DriveSubsystem` to PathPlanner (`AutoBuilder`)
 
-Team 1757 configures PathPlanner's AutoBuilder in the drive subsystem for seamless path following:
+In `DriveSubsystem.__init__`, `AutoBuilder.configure(...)` gives PathPlanner four callbacks: how to read the robot's pose, how to reset pose, how fast the robot is moving, and how to command robot-relative `ChassisVelocities`—plus a Red-alliance supplier (`MatchState.get_alliance() == Alliance.RED`) so Blue paths mirror automatically.
+
+> **2027 Packaging Note:** Early in a 2027 RobotPy release cycle, `robotpy-pathplannerlib` wheels may not be published yet. Guarding the import with `try/except ImportError` ensures your robot still boots and drives fallback autos without crashing!
 
 ```python
-from pathplannerlib.auto import AutoBuilder
-from pathplannerlib.controller import PPHolonomicDriveController
-from pathplannerlib.path import RobotConfig
-from wpilib import DriverStation
-from constants.trajectory import (
-    kPathFollowingTranslationConstantsAuto,
-    kPathFollowingRotationConstants,
-)
+from wpilib import Alliance, MatchState
+from wpimath import ChassisVelocities
+
+try:
+    from pathplannerlib.auto import AutoBuilder
+    from pathplannerlib.controller import PPHolonomicDriveController
+    from pathplannerlib.path import RobotConfig
+except ImportError:
+    AutoBuilder = None
+    PPHolonomicDriveController = None
+    RobotConfig = None
+
+from constants.trajectory import PATH_FOLLOWING_ROTATION, PATH_FOLLOWING_TRANSLATION_AUTO
+from robotstate import RobotState
+
 
 class DriveSubsystem(Subsystem):
-    def __init__(self):
-        # ... other initialization ...
-        
-        # Load robot configuration from GUI settings
-        self.config = RobotConfig.fromGUISettings()
-        
-        # Configure AutoBuilder with Team 1757's drive methods
-        AutoBuilder.configure(
-            self.getPose,                    # Function to get current pose
-            self.resetDriveAtPosition,       # Function to reset pose
-            self.getRobotRelativeSpeeds,     # Function to get current speeds
-            self.drivePathPlanned,           # Function to drive with speeds
-            PPHolonomicDriveController(      # Path following controller
-                kPathFollowingTranslationConstantsAuto,  # Translation PID
-                kPathFollowingRotationConstants,         # Rotation PID
-            ),
-            self.config,                     # Robot configuration
-            # Alliance color supplier for path mirroring
-            lambda: DriverStation.getAlliance() == DriverStation.Alliance.kRed,
-            self,                            # Drive subsystem reference
-        )
-    
-    def drivePathPlanned(self, chassisSpeeds: ChassisSpeeds, _feedForward):
-        """Drive method called by PathPlanner"""
-        return self.arcadeDriveWithSpeeds(
-            chassisSpeeds, 
-            DriveSubsystem.CoordinateMode.RobotRelative
+    def __init__(self) -> None:
+        # ... module & IO setup ...
+        if AutoBuilder is not None and PPHolonomicDriveController is not None and RobotConfig is not None:
+            AutoBuilder.configure(
+                RobotState.get_field_pose,
+                RobotState.reset_pose,
+                self.get_robot_relative_speeds,
+                self.drive_path_planned,
+                PPHolonomicDriveController(
+                    PATH_FOLLOWING_TRANSLATION_AUTO,
+                    PATH_FOLLOWING_ROTATION,
+                ),
+                RobotConfig.fromGUISettings(),
+                lambda: MatchState.get_alliance() == Alliance.RED,
+                self,
+            )
+
+    def drive_path_planned(self, chassis_speeds: ChassisVelocities, _feedforward) -> None:
+        self.arcade_drive_with_speeds(
+            chassis_speeds, DriveSubsystem.CoordinateMode.RobotRelative
         )
 ```
 
-### Team 1757 Autonomous Command Setup
+---
 
-In RobotContainer, Team 1757 dynamically loads all PathPlanner autonomous files:
+## Bite 2: Registering Autos as 2027 OpModes
+
+In WPILib 2027 (`SendableChooser` removed), `src/opmodes/auto.py` scans `src/deploy/pathplanner/autos/` and registers each `.auto` file as a Driver Station autonomous OpMode using `CommandOpMode`:
 
 ```python
+from functools import partial
 import os
-from commands2.waitcommand import WaitCommand
-from pathplannerlib.auto import PathPlannerAuto, NamedCommands
+import hal
 import wpilib
+from pathplannerlib.auto import NamedCommands, PathPlannerAuto
+from opmodes.command_opmode import CommandOpMode
 
-class RobotContainer:
-    def __init__(self):
-        # ... subsystem initialization ...
-        
-        # Register named commands for PathPlanner events
-        NamedCommands.registerCommand("exampleWait", WaitCommand(2))
-        # NamedCommands.registerCommand("intakeOn", IntakeCommand(self.intake))
-        # NamedCommands.registerCommand("shoot", ShootCommand(self.shooter))
-        
-        # Create autonomous chooser
-        self.chooser = wpilib.SendableChooser()
-        
-        # Dynamically load all PathPlanner auto files
-        pathsPath = os.path.join(wpilib.getDeployDirectory(), "pathplanner", "autos")
-        for file in os.listdir(pathsPath):
-            if file.endswith('.auto'):
-                relevantName = file.split(".")[0]  # Remove .auto extension
-                auton = PathPlannerAuto(relevantName)
-                
-                # Add to both chooser and SmartDashboard
-                self.chooser.addOption(relevantName, auton)
-                wpilib.SmartDashboard.putData(f"autos/{relevantName}", auton)
-        
-        # Simple autonomous fallback
-        self.simpleAuto = commands2.SequentialCommandGroup(
-            ResetDrive(self.drive),
-            DriveDistance(
-                -4 * kWheelCircumference, 0.2,
-                DriveDistance.Axis.X, self.drive,
-            ),
-        )
-        
-        # Add simple auto options
-        self.chooser.addOption("Do Nothing Auto", self.nothingAuto)
-        self.chooser.setDefaultOption("Simple Auto", self.simpleAuto)
-        
-        # Put chooser on dashboard
-        wpilib.SmartDashboard.putData("Autonomous", self.chooser)
-    
-    def getAutonomousCommand(self) -> commands2.Command:
-        return self.chooser.getSelected()
+
+def register_named_commands(intake) -> None:
+    # Lets PathPlanner event markers trigger your subsystem commands by name
+    NamedCommands.registerCommand("runIntake", RunIntake(intake, 6.0))
+
+
+def _make_pathplanner_opmode(auto_name: str) -> CommandOpMode:
+    return CommandOpMode(PathPlannerAuto(auto_name))
+
+
+def register_pathplanner_autos(robot) -> None:
+    autos_dir = os.path.join(wpilib.get_deploy_directory(), "pathplanner", "autos")
+    if not os.path.isdir(autos_dir):
+        return
+    for filename in sorted(os.listdir(autos_dir)):
+        name, ext = os.path.splitext(filename)
+        if ext.lower() == ".auto":
+            robot.add_opmode_factory(
+                hal.RobotMode.AUTONOMOUS,
+                name,
+                "PathPlanner",
+                f"PathPlanner autonomous routine: {name}",
+                partial(_make_pathplanner_opmode, name),
+            )
 ```
 
-### Named Commands Integration
+---
 
-Team 1757 uses named commands to trigger subsystem actions during autonomous paths:
+## Bite 3: Seeing Active Paths in AdvantageScope
+
+Register `PathPlannerLogging` callbacks in `robot.py` so `PathPlanner/CurrentPose`, `TargetPose`, and `CurrentPath` show up directly on AdvantageScope's 2D Field view—making it obvious whether path errors come from odometry or PID tuning:
 
 ```python
-# Register subsystem commands that can be called from PathPlanner
-NamedCommands.registerCommand("resetDrive", 
-    ResetDrive(self.drive, Pose2d(0, 0, 0))
-)
-NamedCommands.registerCommand("defenseState", 
-    DefenseState(self.drive)
-)
-NamedCommands.registerCommand("waitTwoSeconds", 
-    WaitCommand(2.0)
-)
+from pathplannerlib.commands import PathPlannerLogging
+from pykit.logger import Logger
 
-# In PathPlanner GUI, you can add event markers that trigger these commands
-# at specific points along the path
+PathPlannerLogging.setLogCurrentPoseCallback(
+    lambda pose: Logger.record_output("PathPlanner/CurrentPose", pose)
+)
+PathPlannerLogging.setLogTargetPoseCallback(
+    lambda pose: Logger.record_output("PathPlanner/TargetPose", pose)
+)
+PathPlannerLogging.setLogActivePathCallback(
+    lambda poses: Logger.record_output("PathPlanner/CurrentPath", poses)
+)
 ```
 
-### Alliance Color Handling
+## Official Documentation
 
-PathPlanner automatically handles alliance color by mirroring paths when on red alliance. Team 1757 configures this in AutoBuilder:
+- [PathPlanner Documentation](https://pathplanner.dev/home.html)
+- [WPILib OpModes & Autonomous Overview](https://docs.wpilib.org/)
+- [Geometry & Coordinate Systems](./geo.md)
 
-```python
-# Lambda function returns True for red alliance, causing path mirroring
-lambda: DriverStation.getAlliance() == DriverStation.Alliance.kRed
-```
-
-### Robot Configuration
-
-Team 1757 defines robot physical parameters for PathPlanner path generation:
-
-```python
-# In PathPlanner GUI settings or robot config
-# - Robot mass and MOI for trajectory generation
-# - Module locations for swerve drive kinematics
-# - Max velocities and accelerations
-# - Wheel friction coefficients
-```
-
-For more information, see the PathPlanner documentation: [https://github.com/mjansen4857/pathplanner/wiki](https://github.com/mjansen4857/pathplanner/wiki)
+{{#authors lmaxwell24}}

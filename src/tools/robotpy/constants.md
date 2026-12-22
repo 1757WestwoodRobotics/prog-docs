@@ -1,202 +1,168 @@
 # Constants Organization
 
-Team 1757 uses a modular approach to constants organization, with separate files for each functional area rather than a single `constants.py` file. This approach improves maintainability and reduces merge conflicts in large codebases.
+**Why not just type numbers directly where we use them?**
+Imagine writing `motor_id = 12` or `wheel_radius = 0.0508` in five different files. If electrical moves a wire to CAN ID `14`, or mechanical swaps 4-inch wheels for 3-inch wheels, hunting down every copy causes bugs—and two teammates editing the same huge file causes Git merge conflicts.
 
-## Modular Constants Structure
+Instead, Team 1757 puts every fixed setting in a **`constants/`** folder, grouped by subsystem, using **`ALL_CAPS`** names and explicit **SI units** (meters, radians, seconds).
 
-```mermaid
-graph TD
-    A[constants/] --> B[__init__.py]
-    A --> C[drive.py]
-    A --> D[oi.py]
-    A --> E[motors.py]
-    A --> F[vision.py]
-    A --> G[auto.py]
-    A --> H[field.py]
-    A --> I[trajectory.py]
-    
-    C --> C1[Physical Dimensions]
-    C --> C2[Motor IDs]
-    C --> C3[PID Gains]
-    C --> C4[Swerve Positions]
-    
-    D --> D1[Controller Deadbands]
-    D --> D2[Button Mappings]
-    
-    E --> E1[Encoder CPR Values]
-    E --> E2[Motor Specifications]
-    
-    style A fill:#e1f5fe
-    style C fill:#e8f5e8
-    style D fill:#fff3e0
-```
+## Bite 1: A Simple Subsystem Constants File
 
-## Example: Drive Constants (`constants/drive.py`)
+For a basic mechanism like an intake, a constants file only needs a few clearly named values:
 
 ```python
+# src/constants/intake.py
+from wpimath.units import inches_to_meters
+
+INTAKE_MOTOR_CAN_ID = 15
+INTAKE_CURRENT_LIMIT_AMPS = 25
+INTAKE_ROLLER_SPEED = 0.80  # Duty cycle (-1.0 to 1.0)
+INTAKE_WHEEL_DIAMETER_M = inches_to_meters(2.0)
+```
+
+Then any subsystem or command simply imports what it needs:
+
+```python
+from constants.intake import INTAKE_MOTOR_CAN_ID, INTAKE_ROLLER_SPEED
+```
+
+Notice why `wpimath.units` (`inches_to_meters`, `degrees_to_radians`) is so helpful: mechanical teammates measure CAD in inches or degrees, while WPILib math expects **meters** and **radians**. Converting once in `constants/` guarantees every calculation uses matching units.
+
+---
+
+## Bite 2: Package Configuration (`constants/__init__.py`)
+
+`constants/__init__.py` stores settings shared across the entire robot: loop timing (50 Hz = once every 20 ms), the built-in CAN bus, and whether we are running on the real robot, in simulation, or in PyKit log replay.
+
+```python
+"""Robot-wide runtime configuration, timing, and CAN bus constants.
+
+Axes Convention (right-hand rule):
+    Translation: +X forward, +Y left, +Z up
+    Rotation: CCW positive around each axis (Z=0 aligned with +X)
+"""
+
+from enum import Enum
+import os
+
+from phoenix6 import CANBus
+from wpilib import CANPort, RobotBase
+
+ROBOT_UPDATE_PERIOD = 1 / 50  # 0.02 seconds (50 Hz)
+ROBOT_UPDATE_FREQUENCY = 1 / ROBOT_UPDATE_PERIOD
+ROBOT_DIAGNOSTIC_UPDATE_FREQUENCY = 10
+
+# Built-in SystemCore CAN port
+RIO_CAN_BUS = CANBus(CANPort.CAN_S0)
+
+
+class RobotMode(Enum):
+    """Execution mode for robot code."""
+
+    REAL = 1
+    SIMULATION = 2
+    REPLAY = 3
+
+
+_SIM_MODE = RobotMode.REPLAY if os.environ.get("LOG_PATH") else RobotMode.SIMULATION
+ROBOT_MODE = RobotMode.REAL if RobotBase.is_real() else _SIM_MODE
+
+TUNING_MODE = False
+```
+
+---
+
+## Bite 3: Grouping Repeated Hardware with Dataclasses (`constants/drive.py`)
+
+A swerve drivetrain has **4 identical corners** (Front Left, Front Right, Back Left, Back Right). Rather than creating 40 separate variables (`FL_DRIVE_ID`, `FR_DRIVE_ID`, ...), we bundle a corner's settings into a `@dataclass(frozen=True, slots=True)`:
+- `frozen=True` makes it read-only so code can't accidentally overwrite a CAN ID mid-match.
+- `slots=True` keeps it lightweight in memory.
+
+```python
+from dataclasses import dataclass
 import math
+
+from phoenix6 import CANBus
 from phoenix6.configs.talon_fx_configs import CurrentLimitsConfigs
-from wpimath.geometry import Translation2d
-from wpimath.system.plant import DCMotor
-from .math import kMetersPerInch, kRadiansPerRevolution
+from wpimath import DCMotor, SwerveDrive4Kinematics, Translation2d
+from wpimath.units import inches_to_meters
 
-# Physical Robot Parameters
-kRobotWidth = 28 * kMetersPerInch
-kRobotLength = 26 * kMetersPerInch
 
-# Swerve Module Positions
-kSwerveModuleCenterToRobotCenterWidth = 10.375 * kMetersPerInch
-kSwerveModuleCenterToRobotCenterLength = 9.375 * kMetersPerInch
+@dataclass(frozen=True, slots=True)
+class PIDGains:
+    """Closed-loop PID + feedforward gains."""
 
-kFrontLeftWheelPosition = Translation2d(
-    kSwerveModuleCenterToRobotCenterLength,
-    kSwerveModuleCenterToRobotCenterWidth,
-)
+    p: float
+    i: float = 0.0
+    d: float = 0.0
+    v: float = 0.0
+    s: float = 0.0
 
-# Wheel and Gearing
-kWheelDiameter = 4 * kMetersPerInch
-kWheelRadius = kWheelDiameter / 2
-kWheelCircumference = kWheelRadius * 2 * math.pi
 
-kDriveGearingRatio = (50 / 14) * (16 / 28) * (45 / 15)
-kSteerGearingRatio = 150 / 7
+@dataclass(frozen=True, slots=True)
+class SwerveModuleConfig:
+    """Hardware IDs, inversions, gearing, and geometry for one swerve corner."""
 
-# Velocity and Acceleration Limits
-kMaxMotorAngularVelocity = DCMotor.krakenX60().freeSpeed
-kMaxWheelAngularVelocity = kMaxMotorAngularVelocity / kDriveGearingRatio
-kMaxWheelLinearVelocity = kWheelDistancePerRadian * kMaxWheelAngularVelocity
+    name: str
+    wheel_position: Translation2d
+    drive_motor_id: int
+    drive_inverted: bool
+    drive_gearing: float
+    steer_motor_id: int
+    steer_inverted: bool
+    steer_gearing: float
+    encoder_id: int
+    encoder_offset: float
+    canbus: CANBus
 
-# Motor Configuration
-kCANivoreName = "canivore"
-kFrontLeftDriveMotorId = 10
-kFrontLeftSteerMotorId = 11
-# ... more motor IDs
 
-kDriveCurrentLimit = (
+# Physical dimensions (converted once from inches to meters)
+WHEEL_DIAMETER = inches_to_meters(4.0)
+WHEEL_RADIUS = WHEEL_DIAMETER / 2
+DRIVE_GEARING_RATIO = (54 / 14) * (25 / 32) * (30 / 15)
+STEER_GEARING_RATIO = 26.0
+
+# Derive physical max speed from motor datasheet specs (Kraken X60)
+MAX_MOTOR_ANGULAR_VELOCITY = DCMotor.kraken_x60().free_speed  # rad/s
+MAX_WHEEL_ANGULAR_VELOCITY = MAX_MOTOR_ANGULAR_VELOCITY / DRIVE_GEARING_RATIO
+MAX_WHEEL_LINEAR_VELOCITY = WHEEL_RADIUS * MAX_WHEEL_ANGULAR_VELOCITY
+
+CANIVORE_BUS = CANBus("canivore")
+DRIVE_CURRENT_LIMIT = (
     CurrentLimitsConfigs()
-    .with_stator_current_limit(35)
-    .with_stator_current_limit_enable(True)
-    .with_supply_current_limit(35)
+    .with_supply_current_limit(40)
     .with_supply_current_limit_enable(True)
 )
 
-# Control Gains
-kDrivePGain = 0.001
-kDriveIGain = 0.0
-kDriveDGain = 0.0
-kDriveVGain = 0.01  # Feedforward
+DRIVE_PID = PIDGains(p=0.1, v=0.12)
+STEER_PID = PIDGains(p=100.0, d=0.5, s=0.1)
 
-kSteerPGain = 2
-kSteerIGain = 0.0
-kSteerDGain = 0
+FRONT_LEFT_WHEEL_POSITION = Translation2d(inches_to_meters(9.375), inches_to_meters(12.375))
 
-# Encoder Offsets (from calibration procedure)
-kFrontLeftAbsoluteEncoderOffset = 0.417969
-kFrontRightAbsoluteEncoderOffset = -0.055176
-# ... more offsets
-
-# Speed Multipliers
-kNormalSpeedMultiplier = 0.50
-kTurboSpeedMultiplier = 0.95
-```
-
-## Example: Operator Interface Constants (`constants/oi.py`)
-
-```python
-# Operator Interface Constants
-kXboxJoystickDeadband = 0.1
-kKeyboardJoystickDeadband = 0.0
-kXboxTriggerActivationThreshold = 0.5
-```
-
-## Example: Motor Constants (`constants/motors.py`)
-
-```python
-from .math import kRadiansPerRevolution
-
-# Encoder specifications
-kCANcoderPulsesPerRevolution = 4096
-kCANcoderPulsesPerRadian = kCANcoderPulsesPerRevolution / kRadiansPerRevolution
-
-kTalonEncoderPulsesPerRevolution = 2048
-kTalonEncoderPulsesPerRadian = kTalonEncoderPulsesPerRevolution / kRadiansPerRevolution
-```
-
-## Constants Package Initialization (`constants/__init__.py`)
-
-```python
-"""
-The constants module is a convenience place for teams to hold robot-wide
-numerical or boolean constants. Don't use this for any other purpose!
-
-Physical constants must have their units specified
-Default units:
-    Length: meters
-    Angle: radians
-
-Axes Convention (right hand rule):
-    Translation:
-        +X: forward
-        +Y: left
-        +Z: up
-
-    Rotation:
-        +rotate around Z: counterclockwise looking from the top, 0 aligned with +X
-"""
-
-kRobotUpdatePeriod = 1 / 50  # 50 Hz control loop
-```
-
-## Usage in Code
-
-```python
-# Import specific constants
-from constants.drive import (
-    kFrontLeftDriveMotorId,
-    kDriveGearingRatio,
-    kMaxWheelLinearVelocity,
-    kCANivoreName
+FRONT_LEFT_CONFIG = SwerveModuleConfig(
+    name="FrontLeft",
+    wheel_position=FRONT_LEFT_WHEEL_POSITION,
+    drive_motor_id=10,
+    drive_inverted=False,
+    drive_gearing=DRIVE_GEARING_RATIO,
+    steer_motor_id=11,
+    steer_inverted=True,
+    steer_gearing=STEER_GEARING_RATIO,
+    encoder_id=12,
+    encoder_offset=0.417969,
+    canbus=CANIVORE_BUS,
 )
-from constants.oi import kXboxJoystickDeadband
-
-class DriveSubsystem(commands2.SubsystemBase):
-    def __init__(self):
-        super().__init__()
-        
-        # Use imported constants
-        self.frontLeftDrive = ctre.TalonFX(kFrontLeftDriveMotorId, kCANivoreName)
-        self.maxSpeed = kMaxWheelLinearVelocity
 ```
-
-## Benefits of Modular Organization
-
-### **Maintainability**
-- Related constants grouped together
-- Easier to find specific values
-- Reduced merge conflicts
-- Clear ownership of different areas
-
-### **Documentation**
-- Units clearly specified for each constant
-- Comments explain calibration procedures
-- Physical meaning of each value
-
-### **Collaboration**
-- Multiple team members can work on different constant files
-- Mechanical team updates physical constants
-- Programming team updates control gains
-- Vision team updates camera parameters
-
-### **Validation**
-- Easier to validate related constants together
-- Unit consistency checking within functional areas
-- Clear dependencies between constants
 
 ## Best Practices
 
-1. **Use descriptive names**: `kFrontLeftAbsoluteEncoderOffset` vs `FL_OFFSET`
-2. **Include units**: Document units in comments or variable names
-3. **Group related constants**: Keep subsystem constants together
-4. **Use Python constants convention**: ALL_CAPS for true constants
-5. **Calculate derived values**: Show relationships between constants
-6. **Document calibration**: Explain how measured values were obtained
+1. **Use `ALL_CAPS` for constants**: Signals to every reader that the value shouldn't change at runtime.
+2. **Convert to SI units at the source**: Use `wpimath.units` (`inches_to_meters`, `degrees_to_radians`) so downstream code never guesses units.
+3. **Derive values instead of hardcoding**: Compute `MAX_WHEEL_LINEAR_VELOCITY` from `DCMotor` and `DRIVE_GEARING_RATIO` so changing a gear ratio automatically updates velocity limits.
+4. **Keep hardware instances out of `constants/`**: Store IDs, numbers, and configs here—create actual `TalonFX(...)` objects inside `*IO` or subsystems.
+
+## Official Documentation
+
+- [WPILib Constants Best Practices](https://docs.wpilib.org/en/stable/docs/software/commandbased/organizing-command-based.html)
+- [RobotPy `wpimath.units` Reference](https://robotpy.readthedocs.io/en/stable/wpimath/units.html)
+
+{{#authors lmaxwell24}}

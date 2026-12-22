@@ -1,322 +1,215 @@
 # Commands
 
-A command is a Python class that represents a specific action that the robot can perform. The command-based framework is built around the interaction between user input (joysticks), commands, and subsystems.
+## Why Do We Need Commands?
+
+If a `Subsystem` is a tool (like an intake or drivetrain), a **Command** is the recipe that tells the tool *when to start*, *what to do every 20 ms*, *when to stop*, and *how to clean up*.
+
+Keeping recipes (`commands/`) separate from hardware (`subsystems/`) lets you reuse the same `IntakeSubsystem` in teleop buttons, autonomous sequences, and emergency eject actions without rewriting motor code.
+
+## The Command Lifecycle (4 Methods)
 
 ```mermaid
 graph TD
-    subgraph Robot
-        A[RobotContainer]
-        B(Subsystem)
-        C(Command)
-        D[Joystick]
-    end
-
-    D -->|Input| A;
-    A --|Schedules|--> C;
-    C --|Requires & Acts On|--> B;
-```
-
-Commands are typically scheduled by the `CommandScheduler` and are executed in a series of steps, known as the command lifecycle.
-
-### Command Lifecycle
-
-```mermaid
-graph TD
-    Start --> A(initialize());
-    A --> B{isFinished?};
-    B --|No|--> C(execute());
-    C --> B;
-    B --|Yes|--> D(end(interrupted=false));
-    subgraph Interruption
-        B --> E(end(interrupted=true));
-        C --> E;
+    Start[Button Pressed / Auto Step] --> A["initialize() - runs once"]
+    A --> B{"is_finished()?"}
+    B -->|False| C["execute() - runs every 20 ms"]
+    C --> B
+    B -->|True| D["end(interrupted=False)"]
+    subgraph Interrupted by another command or button released
+        C --> E["end(interrupted=True)"]
     end
 ```
 
-1.  **`initialize()`**: Called once when the command is first scheduled.
-2.  **`execute()`**: Called repeatedly while the command is running.
-3.  **`isFinished()`**: Called after each call to `execute()` to determine if the command has finished.
-4.  **`end()`**: Called once when the command finishes or is interrupted.
+1. **`initialize()`**: Setup before starting (e.g., record starting pose or reset a timer). Runs **once**.
+2. **`execute()`**: Repeated work every 20 ms (e.g., feed joystick speeds to the drivetrain).
+3. **`is_finished() -> bool`**: Checked after every `execute()`. Return `True` when the goal is reached; return `False` to keep running.
+4. **`end(interrupted: bool)`**: Runs **once** when finished or canceled (`interrupted=True` if a button was released or another command needed the subsystem). **Always stop motors here!**
 
-By breaking down the robot's behaviors into a set of commands, you can make your code more modular, reusable, and easier to understand.
+> **RobotPy 2027 Warning:** Every method uses **`snake_case`** (`is_finished`, `add_requirements`, `set_name`). If you accidentally write `def isFinished(self):`, Python will silently ignore it and your command will never finish!
 
-### Example: Team 1757 Drive Command
+---
 
-Team 1757's drive command demonstrates advanced swerve drive control with alliance awareness, automatic defense state, and field-relative driving with rotation PID control.
+## Bite 1: Your First Command (`RunIntake`)
+
+Here is a complete command that spins an intake until a break-beam sensor detects a game piece—and stops the motor safely if the driver lets go early:
 
 ```python
-from math import atan2, pi
-import typing
 from commands2 import Command
-from wpilib import DriverStation
-from wpimath.controller import PIDController
-from wpimath.geometry import Rotation2d
-from subsystems.drive.drivesubsystem import DriveSubsystem
-from util.angleoptimize import optimizeAngle
-from constants.trajectory import kRotationPGain, kRotationIGain, kRotationDGain
+from subsystems.intake import IntakeSubsystem
 
-class AbsoluteRelativeDrive(Command):
-    def __init__(
-        self,
-        drive: DriveSubsystem,
-        forward: typing.Callable[[], float],
-        sideways: typing.Callable[[], float],
-        rotationX: typing.Callable[[], float],
-        rotationY: typing.Callable[[], float],
-    ) -> None:
-        Command.__init__(self)
-        self.setName(__class__.__name__)
 
-        self.drive = drive
-        self.forward = forward
-        self.sideways = sideways
-        
-        # PID controller for rotation to target heading
-        self.rotationPid = PIDController(kRotationPGain, kRotationIGain, kRotationDGain)
-        self.rotationY = rotationY
-        self.rotationX = rotationX
+class RunIntake(Command):
+    def __init__(self, intake: IntakeSubsystem, volts: float) -> None:
+        super().__init__()
+        self.intake = intake
+        self.volts = volts
+        # Tell CommandScheduler this command owns `intake` while running
+        self.add_requirements(self.intake)
+        self.set_name(type(self).__name__)
 
-        self.addRequirements(self.drive)
-
-    def rotation(self) -> float:
-        """Calculate rotation speed to reach target heading from right joystick"""
-        # Use atan2 to get target angle from joystick vector
-        targetRotation = atan2(self.rotationX(), self.rotationY())
-        
-        # If no rotation input, maintain current heading
-        if self.rotationX() == 0 and self.rotationY() == 0:
-            return 0
-
-        # Alliance-aware rotation - red alliance flips 180 degrees
-        if DriverStation.getAlliance() == DriverStation.Alliance.kRed:
-            targetRotation += pi
-
-        # Optimize angle to avoid unnecessary rotation
-        optimizedDirection = optimizeAngle(
-            self.drive.getRotation(), Rotation2d(targetRotation)
-        ).radians()
-        
-        # Use PID to smoothly rotate to target
-        return self.rotationPid.calculate(
-            self.drive.getRotation().radians(), optimizedDirection
-        )
+    def initialize(self) -> None:
+        print("Intake started")
 
     def execute(self) -> None:
-        rotation = self.rotation()
-        
-        # Enter defense state when no input (within deadband)
-        if (
-            abs(self.forward()) < 0.01
-            and abs(self.sideways()) < 0.01
-            and abs(rotation) < 0.01
-        ):
-            self.drive.defenseState()
-        else:
-            # Alliance-aware field-relative driving
-            if DriverStation.getAlliance() == DriverStation.Alliance.kRed:
-                self.drive.arcadeDriveWithFactors(
-                    -self.forward(),
-                    -self.sideways(),
-                    rotation,
-                    DriveSubsystem.CoordinateMode.FieldRelative,
-                )
-            else:
-                self.drive.arcadeDriveWithFactors(
-                    self.forward(),
-                    self.sideways(),
-                    rotation,
-                    DriveSubsystem.CoordinateMode.FieldRelative,
-                )
+        self.intake.run_volts(self.volts)
+
+    def is_finished(self) -> bool:
+        # Stop automatically as soon as the sensor sees a game piece
+        return self.intake.has_game_piece()
+
+    def end(self, interrupted: bool) -> None:
+        # Runs whether finished normally OR canceled when button released!
+        self.intake.run_volts(0.0)
 ```
 
-### Example: Distance-Based Drive Command
+**Why `self.add_requirements(self.intake)` matters:**
+If `EjectIntake` is scheduled while `RunIntake` is still running, `CommandScheduler` checks requirements, sees they both require `self.intake`, calls `RunIntake.end(interrupted=True)`, and then starts `EjectIntake`. Two commands never fight over the motor.
 
-Team 1757 uses robot-relative driving for precise autonomous movements like driving a specific distance.
+---
+
+## Bite 2: One-Line Commands (`commands2.cmd`)
+
+You don't need a whole new class for simple actions! `commands2.cmd` builds commands in a couple of lines:
 
 ```python
-from commands2 import Command
-from wpimath.geometry import Pose2d, Translation2d
-from subsystems.drive.drivesubsystem import DriveSubsystem
-from constants.drive import kWheelCircumference
+import commands2.cmd as cmd
+
+# Run intake for at most 2 seconds, and guarantee it stops when done
+timed_intake = (
+    cmd.run(lambda: intake.run_volts(6.0), intake)
+    .with_timeout(2.0)
+    .finally_do(lambda _interrupted: intake.run_volts(0.0))
+    .with_name("Timed Intake")
+)
+```
+
+---
+
+## Bite 3: Team 1757 Drive Commands
+
+### Example A: Driving a Fixed Distance (`DriveDistance`)
+
+Notice how `initialize()` saves the starting field pose, `execute()` drives robot-relative, `is_finished()` checks traveled distance, and `end()` zeros the speed:
+
+```python
 from enum import Enum, auto
+
+from commands2 import Command
+from wpimath import Pose2d
+
+from robotstate import RobotState
+from subsystems.drive.drivesubsystem import DriveSubsystem
+
 
 class DriveDistance(Command):
     class Axis(Enum):
         X = auto()
         Y = auto()
 
-    def __init__(self, distance: float, speed: float, axis: Axis, drive: DriveSubsystem):
-        Command.__init__(self)
+    def __init__(
+        self, distance: float, speed: float, axis: Axis, drive: DriveSubsystem
+    ) -> None:
+        super().__init__()
         self.distance = distance
         self.speed = speed
         self.axis = axis
         self.drive = drive
-        self.startPose = None
-        
-        self.addRequirements(drive)
+        self.start_pose = Pose2d()
+        self.add_requirements(drive)
 
-    def initialize(self):
-        """Record starting position for distance measurement"""
-        self.startPose = self.drive.getPose()
+    def initialize(self) -> None:
+        self.start_pose = RobotState.get_field_pose()
 
-    def execute(self):
-        """Drive at constant speed in specified direction"""
-        if self.axis == DriveDistance.Axis.X:
-            # Forward/backward movement
-            self.drive.arcadeDriveWithFactors(
-                self.speed,
-                0,
-                0,
-                DriveSubsystem.CoordinateMode.RobotRelative
-            )
-        else:
-            # Left/right movement
-            self.drive.arcadeDriveWithFactors(
-                0,
-                self.speed,
-                0,
-                DriveSubsystem.CoordinateMode.RobotRelative
-            )
+    def execute(self) -> None:
+        vx = self.speed if self.axis == DriveDistance.Axis.X else 0.0
+        vy = self.speed if self.axis == DriveDistance.Axis.Y else 0.0
+        self.drive.arcade_drive_with_factors(
+            vx, vy, 0.0, DriveSubsystem.CoordinateMode.RobotRelative
+        )
 
-    def isFinished(self) -> bool:
-        """Check if we've traveled the target distance"""
-        currentPose = self.drive.getPose()
-        displacement = currentPose.translation() - self.startPose.translation()
-        
-        if self.axis == DriveDistance.Axis.X:
-            return abs(displacement.X()) >= abs(self.distance)
-        else:
-            return abs(displacement.Y()) >= abs(self.distance)
+    def is_finished(self) -> bool:
+        displacement = (
+            RobotState.get_field_pose().translation() - self.start_pose.translation()
+        )
+        traveled = abs(displacement.x) if self.axis == DriveDistance.Axis.X else abs(displacement.y)
+        return traveled >= abs(self.distance)
 
-    def end(self, interrupted: bool):
-        """Stop the robot"""
-        self.drive.arcadeDriveWithFactors(0, 0, 0, DriveSubsystem.CoordinateMode.RobotRelative)
+    def end(self, interrupted: bool) -> None:
+        self.drive.arcade_drive_with_factors(
+            0.0, 0.0, 0.0, DriveSubsystem.CoordinateMode.RobotRelative
+        )
 ```
 
-### Example: Defense State Command
+### Example B: Teleop Field-Relative Drive (`AbsoluteRelativeDrive`)
 
-A command that locks the swerve modules in an X-pattern for defensive stability.
+Why does `AbsoluteRelativeDrive` accept `Callable[[], float]` functions instead of `float` numbers? Because controller stick positions change every 20 ms! Passing functions lets `execute()` read fresh values on every loop. And checking `MatchState.get_alliance() == Alliance.RED` flips controls automatically when driving from the Red driver station:
 
 ```python
+from collections.abc import Callable
+from math import atan2, pi
+
 from commands2 import Command
+from wpilib import Alliance, MatchState
+from wpimath import PIDController, Rotation2d
+
+from constants.trajectory import ROTATION_D_GAIN, ROTATION_I_GAIN, ROTATION_P_GAIN
+from robotstate import RobotState
 from subsystems.drive.drivesubsystem import DriveSubsystem
+from util.angleoptimize import optimize_angle
 
-class DefenseState(Command):
-    def __init__(self, drive: DriveSubsystem):
-        Command.__init__(self)
+
+class AbsoluteRelativeDrive(Command):
+    def __init__(
+        self,
+        drive: DriveSubsystem,
+        forward: Callable[[], float],
+        sideways: Callable[[], float],
+        rotation_x: Callable[[], float],
+        rotation_y: Callable[[], float],
+    ) -> None:
+        super().__init__()
         self.drive = drive
-        self.addRequirements(drive)
-
-    def execute(self):
-        """Lock wheels in X pattern"""
-        self.drive.defenseState()
-
-    def isFinished(self) -> bool:
-        """Run until interrupted"""
-        return False
-
-    def end(self, interrupted: bool):
-        """Return to normal driving when command ends"""
-        pass  # Default drive command will take over
-```
-
-### Example: Team 1757 Autonomous Command Group
-
-Team 1757 uses command groups for autonomous routines, combining drive commands with subsystem actions.
-
-```python
-import commands2
-from commands.resetdrive import ResetDrive
-from commands.drivedistance import DriveDistance
-from wpimath.geometry import Pose2d
-from constants.drive import kWheelCircumference
-
-class SimpleAuto(commands2.SequentialCommandGroup):
-    def __init__(self, drive):
-        super().__init__(
-            # Reset odometry to known starting position
-            ResetDrive(drive, Pose2d(0, 0, 0)),
-            
-            # Drive forward 4 wheel circumferences at 20% speed
-            DriveDistance(
-                -4 * kWheelCircumference,
-                0.2,
-                DriveDistance.Axis.X,
-                drive,
-            ),
+        self.forward = forward
+        self.sideways = sideways
+        self.rotation_x = rotation_x
+        self.rotation_y = rotation_y
+        self.rotation_pid = PIDController(
+            ROTATION_P_GAIN, ROTATION_I_GAIN, ROTATION_D_GAIN
         )
-        self.setName("SimpleAuto")
-```
+        self.add_requirements(self.drive)
+        self.set_name(type(self).__name__)
 
-## Team 1757 Command Integration Patterns
+    def rotation(self) -> float:
+        rx, ry = self.rotation_x(), self.rotation_y()
+        if rx == 0 and ry == 0:
+            return 0.0
 
-### RobotContainer Command Binding
+        target_rotation = atan2(rx, ry)
+        if MatchState.get_alliance() == Alliance.RED:
+            target_rotation += pi
 
-Team 1757 uses a centralized approach to command binding in `RobotContainer`:
+        optimized = optimize_angle(
+            RobotState.get_rotation(), Rotation2d(target_rotation)
+        ).radians()
+        return self.rotation_pid.calculate(RobotState.get_rotation().radians(), optimized)
 
-```python
-class RobotContainer:
-    def __init__(self):
-        # Initialize subsystems
-        self.drive = DriveSubsystem()
-        
-        # Set default commands
-        self.drive.setDefaultCommand(
-            AbsoluteRelativeDrive(
-                self.drive,
-                lambda: OperatorInterface.Drive.ChassisControls.Translation.y() * kTurboSpeedMultiplier,
-                lambda: OperatorInterface.Drive.ChassisControls.Translation.x() * kTurboSpeedMultiplier,
-                OperatorInterface.Drive.ChassisControls.Rotation.x,
-                OperatorInterface.Drive.ChassisControls.Rotation.y,
-            )
-        )
-        
-        self.configureButtonBindings()
+    def execute(self) -> None:
+        rotation = self.rotation()
+        vx, vy = self.forward(), self.sideways()
+        if abs(vx) < 0.01 and abs(vy) < 0.01 and abs(rotation) < 0.01:
+            self.drive.defense_state()
+            return
 
-    def configureButtonBindings(self):
-        # Angle alignment while driving
-        OperatorInterface.Drive.align_angle().whileTrue(
-            AngleAlignDrive(
-                self.drive,
-                lambda: OperatorInterface.Drive.ChassisControls.Translation.y() * kNormalSpeedMultiplier,
-                lambda: OperatorInterface.Drive.ChassisControls.Translation.x() * kNormalSpeedMultiplier,
-            ).repeatedly()
-        )
-        
-        # Reset gyro/odometry
-        OperatorInterface.Drive.reset_gyro().onTrue(
-            ResetDrive(self.drive, Pose2d(0, 0, 0))
-        )
-        
-        # Manual defense state
-        OperatorInterface.Drive.defense_state().whileTrue(
-            DefenseState(self.drive)
+        sign = -1.0 if MatchState.get_alliance() == Alliance.RED else 1.0
+        self.drive.arcade_drive_with_factors(
+            sign * vx, sign * vy, rotation, DriveSubsystem.CoordinateMode.FieldRelative
         )
 ```
 
-### Command Design Principles
+## Official Documentation
 
-1. **Functional Inputs**: Commands accept lambda functions for live value sampling
-2. **Alliance Awareness**: Commands adapt behavior based on alliance color
-3. **State Management**: Commands handle transitions between robot states (normal, defense, etc.)
-4. **Requirements**: Commands properly declare subsystem requirements
-5. **Lifecycle Management**: Commands implement proper initialization, execution, and cleanup
+- [WPILib Commands Guide](https://docs.wpilib.org/en/stable/docs/software/commandbased/commands.html)
+- [WPILib Command Scheduler](https://docs.wpilib.org/en/stable/docs/software/commandbased/command-scheduler.html)
+- [RobotPy `commands2` API](https://robotpy.readthedocs.io/en/stable/commands2/index.html)
 
-### Autonomous Integration
-
-Team 1757 integrates PathPlanner for complex autonomous routines while maintaining simple commands for basic movements:
-
-```python
-# PathPlanner autonomous
-autoPaths = PathPlannerAuto("YourAutoPath")
-
-# Simple autonomous fallback
-simpleAuto = commands2.SequentialCommandGroup(
-    ResetDrive(self.drive),
-    DriveDistance(-2.0, 0.3, DriveDistance.Axis.X, self.drive),
-)
-
-# Chooser allows switching between auto modes
-self.chooser.setDefaultOption("Simple Auto", simpleAuto)
-self.chooser.addOption("Complex Auto", autoPaths)
-```
+{{#authors lmaxwell24}}
