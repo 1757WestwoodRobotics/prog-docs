@@ -52,6 +52,21 @@ student_john = Student("John", 22, "67890")
 student_john.say("I have an exam tomorrow.") # => Student John says: I have an exam tomorrow.
 ```
 
+### Why `super().__init__()` Is Mandatory in RobotPy
+
+In pure Python, forgetting `super().__init__()` might only skip setting a few attributes. In WPILib/RobotPy, classes like `commands2.Subsystem` and `commands2.Command` are Python wrappers around underlying **C++ WPILib objects**.
+
+If you override `__init__` in your own `Subsystem` or `Command` subclass and forget to call `super().__init__()`, that underlying C++ wrapper is never initialized—causing your robot code to crash or fail to register with the `CommandScheduler`:
+
+```py,norepl
+from commands2 import Subsystem
+
+class IntakeSubsystem(Subsystem):
+    def __init__(self) -> None:
+        super().__init__()  # Required! Initializes the underlying C++ Subsystem wrapper
+        self.motor_speed = 0.0
+```
+
 ### Quick Preview: `@dataclass` and `Enum` (Used Heavily in RobotPy)
 In RobotPy, you'll frequently see two helpful Python class patterns:
 - **`@dataclass`**: Automatically writes `__init__` for classes whose main job is holding data (like `PIDGains` or PyKit `@autolog` inputs).
@@ -75,3 +90,4 @@ gains = PIDGains(p=0.1, d=0.01)
 print(gains, DriveMode.FIELD_RELATIVE)
 ```
 {{#authors lmaxwell24}}
+

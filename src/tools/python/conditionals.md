@@ -145,6 +145,32 @@ else:
 	print("I will always print")
 ```
 
+## Checking for `None` (Guard Clauses)
+
+In Python, `None` represents "nothing" or "no value yet." When checking if a variable is `None`, always use `is None` or `is not None` (instead of `== None`), because there is only one `None` object in Python and `is` checks identity directly.
+
+In RobotPy 2027, many hardware and field methods return `None` when data is not available yet—for example, `DriverStation.get_alliance()` returns `None` before the Driver Station connects, and an AprilTag lookup returns `None` if a tag ID is missing. Using a **guard clause** (`if ... is None: return`) exits early so your robot code doesn't crash trying to use a missing value:
+
+```py,norepl
+from wpilib import DriverStation
+
+alliance = DriverStation.get_alliance()
+if alliance is None:
+    # Not connected to the Driver Station yet—skip alliance-specific logic safely
+    return
+
+if alliance == DriverStation.Alliance.kRed:
+    print("On Red Alliance")
+```
+
+You can also check the opposite with `is not None` when you only want to run code if a value exists:
+
+```py
+tag_pose = None  # Pretend an AprilTag was not found
+if tag_pose is not None:
+    print(f"Found tag at {tag_pose}")
+```
+
 ## At this point try out [challenge 3](./challenges/3.md)!
 
 
