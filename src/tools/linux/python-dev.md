@@ -18,6 +18,8 @@ graph TD
 
 ### Installing `uv`
 
+Check your distribution's system package repository first (`uv` is available in many distro repos, such as `sudo pacman -S uv` on Arch). If it is not in your distro's packages, install via Astral's script:
+
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
@@ -26,8 +28,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 ```bash
 # 1. Clone and enter the repository
-git clone https://github.com/1757WestwoodRobotics/2027-BioCore.git
-cd 2027-BioCore
+git clone https://github.com/1757WestwoodRobotics/2027-Biocore.git
+cd 2027-Biocore
 
 # 2. Download Python 3.12+ (if needed) and create .venv/ from uv.lock
 uv sync
@@ -50,7 +52,7 @@ uv lock --upgrade && uv sync
 
 ```toml
 [project]
-name = "2027-BioCore"
+name = "2027-Biocore"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
@@ -136,7 +138,7 @@ uv run mypy src/
 
 ```bash
 # Run interactive RobotPy simulation
-uv run robotpy sim
+uv run robotpy --main src/robot.py sim
 
 # Replay a match .wpilog offline with PyKit
 LOG_PATH=logs/match_01.wpilog uv run python src/robot.py sim
@@ -146,7 +148,7 @@ uv run robotpy installer download-python
 uv run robotpy installer download
 
 # Deploy robot code (when connected to the robot over USB, Ethernet, or Wi-Fi)
-uv run robotpy deploy
+uv run robotpy --main src/robot.py deploy
 ```
 
 > **Competition Pit Tip:** Always run `robotpy installer download` *while you still have internet* before leaving for a competition! At the venue you have no internet, and `robotpy deploy` installs cached packages from your laptop onto the robot controller.
@@ -154,8 +156,8 @@ uv run robotpy deploy
 ### Helpful Shell Aliases (`~/.bashrc` or `~/.zshrc`)
 
 ```bash
-alias rsim='uv run robotpy sim'
-alias rdep='uv run robotpy deploy'
+alias rsim='uv run robotpy --main src/robot.py sim'
+alias rdep='uv run robotpy --main src/robot.py deploy'
 alias rcheck='uv run black --check src && uv run pylint src && uv run mypy src'
 ```
 

@@ -18,7 +18,7 @@ graph LR
 ## Bite 1: Installing & Connecting
 
 1. Download AdvantageScope from [GitHub Releases](https://github.com/Mechanical-Advantage/AdvantageScope/releases).
-2. **Live mode (in the pit or simulation):** Click `File -> Connect to Simulator` (for `robotpy sim`) or `Connect to Robot` (`roborio-1757-frc.local`).
+2. **Live mode (in the pit or simulation):** Click `File -> Connect to Simulator` (for `uv run robotpy --main src/robot.py sim`) or `Connect to Robot` (`roborio-1757-frc.local`).
 3. **Post-match mode:** Open the `.wpilog` file saved on the robot's USB flash drive (`/U/logs/`) or your laptop's log folder.
 
 ---

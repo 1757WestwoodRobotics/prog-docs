@@ -52,7 +52,7 @@ if __name__ == "__main__":
 
 ## Bite 2: Why Team 1757 Adds Two More Layers (`*IO` & `RobotState`)
 
-When you open Team 1757's competition repository (`2027-BioCore`), you will notice extra files like `swervemoduleio.py`, `swervemoduleiotalonfx.py`, `robotstate.py`, and `opmodes/`. Here is **why** they exist:
+When you open Team 1757's competition repository (`2027-Biocore`), you will notice extra files like `swervemoduleio.py`, `swervemoduleiotalonfx.py`, `robotstate.py`, and `opmodes/`. Here is **why** they exist:
 
 - **Why `*IO` files (`subsystems/drive/driveio.py`, `driveiopigeon.py`)?**
   If motor calls are mixed directly into your subsystem math, you cannot run that code without real hardware plugged in. Putting hardware calls behind an `*IO` class lets **PyKit** record every sensor input during a match and **replay** that exact match on your laptop later—or swap in a simulator (`*IOSim`) with one `if/match` statement in `RobotContainer`. *(You will learn this step-by-step in [Subsystems](./subsystem.md).)*
@@ -65,7 +65,7 @@ When you open Team 1757's competition repository (`2027-BioCore`), you will noti
 
 ---
 
-## Bite 3: Full Team 1757 (`2027-BioCore`) Folder Map
+## Bite 3: Full Team 1757 (`2027-Biocore`) Folder Map
 
 Once you know the role of each piece, the full repository layout is much easier to navigate:
 

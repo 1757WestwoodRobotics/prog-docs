@@ -23,13 +23,13 @@ graph TD
 
 ## How `robotpy deploy` Works
 
-When you run `uv run robotpy deploy`, RobotPy does **not** just `scp` one file:
+When you run `uv run robotpy --main src/robot.py deploy`, RobotPy does **not** just `scp` one file:
 1. Checks that Python and all required RobotPy/vendor wheels (`.whl`) from `pyproject.toml` are installed on the controller (uploading cached wheels from your laptop if needed).
 2. Copies your `src/` files and `deploy/` folder into `/home/lvuser/py/`.
 3. Writes `deploy.json` (Git branch, commit hash, deploy user/date—which PyKit logs into every `.wpilog`!).
 4. Restarts the robot program cleanly so the new code takes effect.
 
-> **Never install packages manually on the robot with `pip install` at competition!** Always declare dependencies in `pyproject.toml`, cache them while online (`uv run robotpy installer download`), and deploy with `uv run robotpy deploy`.
+> **Never install packages manually on the robot with `pip install` at competition!** Always declare dependencies in `pyproject.toml`, cache them while online (`uv run robotpy installer download`), and deploy with `uv run robotpy --main src/robot.py deploy`.
 
 ---
 

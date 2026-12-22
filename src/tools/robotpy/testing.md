@@ -22,7 +22,7 @@ In RobotPy 2027, robot programs launch via `wpilib.RobotBase.main(...)` (replaci
 
 ```bash
 # Start the RobotPy simulator GUI
-uv run robotpy sim
+uv run robotpy --main src/robot.py sim
 
 # Or run robot.py directly
 uv run python src/robot.py sim

@@ -18,17 +18,17 @@ git config --global init.defaultBranch main
 
 ```bash
 # Download the repo and sync Python environment
-git clone https://github.com/1757WestwoodRobotics/2027-BioCore.git
-cd 2027-BioCore
+git clone https://github.com/1757WestwoodRobotics/2027-Biocore.git
+cd 2027-Biocore
 uv sync
 
 # Create a feature branch before making changes
-git switch -c feature/intake-subsystem
+git switch -c intake-subsystem
 
 # Stage, commit, and push to GitHub
 git add src/subsystems/intake.py
 git commit -m "Add intake subsystem and IO"
-git push -u origin feature/intake-subsystem
+git push -u origin intake-subsystem
 ```
 
 ### `lazygit`: Interactive Terminal UI for Git
@@ -58,7 +58,7 @@ grep -rn "CANIVORE_BUS" src/
 
 # Run format/lint checks and simulation
 uv run black --check src && uv run pylint src && uv run mypy src
-uv run robotpy sim
+uv run robotpy --main src/robot.py sim
 ```
 
 ### Helpful Aliases (`~/.bashrc` or `~/.zshrc`)
@@ -66,8 +66,8 @@ uv run robotpy sim
 ```bash
 alias gs='git status'
 alias lg='lazygit'
-alias rsim='uv run robotpy sim'
-alias rdep='uv run robotpy deploy'
+alias rsim='uv run robotpy --main src/robot.py sim'
+alias rdep='uv run robotpy --main src/robot.py deploy'
 ```
 
 ## SSH: Connecting to the Robot Controller
@@ -90,5 +90,5 @@ ssh admin@roborio-1757-frc.local "df -h && ls -lh /U/logs"
 ## Team Collaboration Tips
 
 - Commit small, logical changes with clear messages.
-- Test changes in `uv run robotpy sim` and run `black`/`pylint`/`mypy` before opening a Pull Request.
+- Test changes in `uv run robotpy --main src/robot.py sim` and run `black`/`pylint`/`mypy` before opening a Pull Request.
 - Pull from `main` frequently so merge conflicts stay small.

@@ -37,10 +37,10 @@ Learning a handful of Linux skills lets you:
 uv sync
 
 # Run simulation on your laptop
-uv run robotpy sim
+uv run robotpy --main src/robot.py sim
 
 # Deploy code to the robot
-uv run robotpy deploy
+uv run robotpy --main src/robot.py deploy
 
 # Connect to the robot controller over SSH
 ssh admin@roborio-1757-frc.local

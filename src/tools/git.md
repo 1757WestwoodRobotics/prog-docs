@@ -22,7 +22,7 @@ flowchart LR
 4. **Remote (`origin` on GitHub):** The shared copy on GitHub so teammates can download your work and review it.
 
 ### Why Use Branches?
-`main` is the "known-working" branch that goes onto the robot. Instead of editing `main` directly and risking breaking everyone else's code, you create a **branch** (like `feature/intake-subsystem`), make commits safely there, and merge back into `main` once tested.
+`main` is the "known-working" branch that goes onto the robot. Instead of editing `main` directly and risking breaking everyone else's code, you create a **branch** (like `intake-subsystem`), make commits safely there, and merge back into `main` once tested.
 
 ---
 
@@ -32,7 +32,7 @@ flowchart LR
 
 | GitHub Term | What It Means |
 |---|---|
-| **Repository ("Repo")** | One project folder + its entire Git history (e.g., `2027-BioCore`, `prog-docs`) |
+| **Repository ("Repo")** | One project folder + its entire Git history (e.g., `2027-Biocore`, `prog-docs`) |
 | **Clone** | Downloading a GitHub repo onto your laptop for the first time |
 | **Pull / Sync** | Grabbing teammates' new commits from GitHub onto your laptop |
 | **Push** | Uploading your branch's commits from your laptop to GitHub |
@@ -41,7 +41,7 @@ flowchart LR
 
 **Typical Team 1757 Workflow:**
 1. Pull the latest `main` before starting work.
-2. Create a branch for your task (`feature/shooter-pid`).
+2. Create a branch for your task (`shooter-pid`).
 3. Make small commits as you test pieces in simulation.
 4. Push your branch to GitHub and open a **Pull Request (PR)** so a teammate can review it before merging into `main`.
 
@@ -104,16 +104,16 @@ git config --global user.name "Your Name"
 git config --global user.email "you@example.com"
 
 # 2. Download a repository
-git clone https://github.com/1757WestwoodRobotics/2027-BioCore.git
+git clone https://github.com/1757WestwoodRobotics/2027-Biocore.git
 
 # 3. Check what changed and create a new branch
 git status
-git switch -c feature/my-change
+git switch -c my-change
 
 # 4. Stage, commit, and push to GitHub
 git add src/subsystems/intake.py
 git commit -m "Add intake subsystem"
-git push -u origin feature/my-change
+git push -u origin my-change
 
 # 5. Update your local branch with changes from GitHub
 git pull
