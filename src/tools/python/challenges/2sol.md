@@ -11,12 +11,12 @@ print(word[0])
 	- `[“Mousepad”, 13, 26]`
 
 ```py
-list = ["Cargo"]
+items = ["Cargo"]
 number = int(input()) # change this
 
-list.append(number)
-list.append(2 * number)
-print(list)
+items.append(number)
+items.append(2 * number)
+print(items)
 ```
 
 {{#authors lmaxwell24,Slendrum465}}

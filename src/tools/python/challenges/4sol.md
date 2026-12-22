@@ -30,7 +30,7 @@ while user_number > 0:
 ## For Loops
 
 
-- Create a program that allows the user to enter a word, and prints each vowel in the world
+- Create a program that allows the user to enter a word, and prints each vowel in the word
 
 ```py
 print("Enter a word:")

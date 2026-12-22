@@ -74,13 +74,13 @@ This means that the function should take as input a number of terms to average a
 
 
 ```py
-def movingGenerator(terms: float):
+def movingGenerator(terms: int):
 	moving_list = []
 	def average(term: float):
 		nonlocal moving_list
 		moving_list.append(term)
 		if len(moving_list) > terms:
-			moving_list.remove(0)
+			moving_list.pop(0)
 		total = 0
 		for i in moving_list:
 			total += i
@@ -101,7 +101,7 @@ using [`collections.deque`](https://docs.python.org/3/library/collections.html#c
 ```py
 from collections import deque # we'll learn about module imports later
 
-def movingGenerator(terms: float):
+def movingGenerator(terms: int):
 	moving_list = deque(maxlen=terms)
 	def average(term: float):
 		nonlocal moving_list
