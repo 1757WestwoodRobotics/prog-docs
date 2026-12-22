@@ -142,15 +142,17 @@ class CameraCalibration:
 
 ### PhotonVision Python Library
 
-```python
-# Install: pip install photonlibpy
-from photonlibpy import PhotonCamera, PhotonUtils
-from photonlibpy.targeting import PhotonPipelineResult
-from wpimath.geometry import Pose3d, Transform3d, Translation3d, Rotation3d
-from wpimath.units import meters, degrees
-import math
+> **2027 `robotpy-apriltag` & Timestamp Note:** `AprilTagFieldLayout` is absent in `robotpy-apriltag 2027.1.0b1`, so load the WPILib field layout JSON into a `dict[int, Pose3d]` (see [AprilTags](./apriltag.md)) until it is restored upstream. When comparing `PhotonPipelineResult.getTimestampSeconds()` against `RobotController.get_time()` or NT4 `sample.time`, remember that WPILib/NT4 2027 timestamps are in **nanoseconds** (`* 1e-9` for seconds).
 
-class PhotonVisionSubsystem(commands2.SubsystemBase):
+```python
+# Install: uv add photonlibpy
+import math
+import commands2
+from photonlibpy import PhotonCamera, PhotonUtils
+from wpimath import Pose3d, Transform3d, Translation3d, Rotation3d
+from wpimath.units import meters, degrees
+
+class PhotonVisionSubsystem(commands2.Subsystem):
     def __init__(self):
         super().__init__()
         
@@ -180,8 +182,8 @@ class PhotonVisionSubsystem(commands2.SubsystemBase):
                 tag_pose = self.field_layout.getTagPose(target.getFiducialId())
                 if tag_pose:
                     camera_to_target = target.getBestCameraToTarget()
-                    camera_pose = tag_pose.transformBy(camera_to_target.inverse())
-                    robot_pose = camera_pose.transformBy(self.robot_to_camera.inverse())
+                    camera_pose = tag_pose.transform_by(camera_to_target.inverse())
+                    robot_pose = camera_pose.transform_by(self.robot_to_camera.inverse())
                     return robot_pose
         
         return None
@@ -223,8 +225,7 @@ class PhotonVisionSubsystem(commands2.SubsystemBase):
 ### Advanced Pose Estimation
 
 ```python
-from wpimath.estimator import SwerveDrivePoseEstimator
-from wpimath.geometry import Pose2d
+from wpimath import Pose2d, SwerveDrivePoseEstimator
 
 class VisionPoseEstimator:
     def __init__(self, drivetrain, photon_vision):
@@ -254,10 +255,10 @@ class VisionPoseEstimator:
         vision_pose = self.photon_vision.get_apriltag_pose()
         if vision_pose:
             # Convert Pose3d to Pose2d for 2D pose estimator
-            pose_2d = vision_pose.toPose2d()
+            pose_2d = vision_pose.to_pose_2d()
             
-            # Add vision measurement with timestamp
-            self.pose_estimator.addVisionMeasurement(
+            # Add vision measurement with timestamp (seconds)
+            self.pose_estimator.add_vision_measurement(
                 pose_2d,
                 self.photon_vision.get_last_timestamp(),
                 self.vision_measurement_std_devs
@@ -265,7 +266,7 @@ class VisionPoseEstimator:
     
     def get_estimated_pose(self):
         """Get current best estimate of robot pose"""
-        return self.pose_estimator.getEstimatedPosition()
+        return self.pose_estimator.get_estimated_position()
 ```
 
 ### Multi-Camera Management
@@ -386,14 +387,16 @@ class PerformanceMonitor:
 
 3. **NetworkTables Connection Issues**:
    ```python
-   # Test NetworkTables connection
-   from networktables import NetworkTables
-   
-   NetworkTables.initialize(server='10.TE.AM.2')
-   table = NetworkTables.getTable('photonvision')
-   
+   # Test NetworkTables 4 connection
+   from ntcore import NetworkTableInstance
+
+   inst = NetworkTableInstance.get_default()
+   inst.set_server("10.TE.AM.2")
+   inst.start_client4("photon_debug")
+   table = inst.get_table("photonvision")
+
    # Check connection status
-   print(f"Connected: {NetworkTables.isConnected()}")
+   print(f"Connected: {inst.is_connected()}")
    ```
 
 ### Diagnostic Commands
@@ -432,12 +435,12 @@ class FieldConfiguration:
         # Load official field layout from WPILib
         from wpilib import DriverStation
         
-        self.field_layout = DriverStation.getAlliance()  # Get alliance color
+        self.alliance = DriverStation.get_alliance()  # Get alliance color
         self.apriltag_positions = self.load_apriltag_layout()
         
     def configure_for_alliance(self, alliance_color):
         """Configure vision processing based on alliance color"""
-        if alliance_color == DriverStation.Alliance.kRed:
+        if alliance_color == DriverStation.Alliance.RED:
             # Configure for red alliance specific targets
             self.primary_targets = [3, 4, 5]  # Red alliance tags
         else:
@@ -446,3 +449,5 @@ class FieldConfiguration:
 ```
 
 For comprehensive documentation and advanced features, visit the [PhotonVision documentation](https://docs.photonvision.org/).
+
+{{#authors lmaxwell24}}

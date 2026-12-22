@@ -132,8 +132,9 @@ class AprilTagDetector:
 ### Camera Model and Calibration
 
 ```python
+import cv2
 import numpy as np
-from wpimath.geometry import Pose3d, Translation3d, Rotation3d
+from wpimath import Pose3d, Translation3d, Rotation3d
 
 class CameraPoseEstimator:
     def __init__(self, camera_matrix, distortion_coeffs, tag_size):
@@ -260,7 +261,7 @@ class PoseAmbiguityResolver:
         """Calculate 3D distance between two poses"""
         translation_distance = pose1.translation().distance(pose2.translation())
         rotation_distance = abs(
-            pose1.rotation().getAngle() - pose2.rotation().getAngle()
+            pose1.rotation().angle() - pose2.rotation().angle()
         )
         
         # Weighted combination of translation and rotation differences
@@ -293,9 +294,13 @@ class MultiTagLocalizer:
         if len(self.tag_observations) < 1:
             return None
         
+        # In RobotPy 2027, RobotController.get_time() and NT4 timestamps use nanoseconds (* 1e-9 for seconds)
+        from wpilib import RobotController
+        now_s = RobotController.get_time() * 1e-9
+
         # Filter recent observations (within last 100ms)
         recent_obs = [obs for obs in self.tag_observations 
-                     if abs(obs['timestamp'] - time.time()) < 0.1]
+                     if abs(now_s - obs['timestamp']) < 0.1]
         
         if len(recent_obs) == 1:
             # Single tag localization
@@ -315,8 +320,8 @@ class MultiTagLocalizer:
             camera_to_tag = obs['camera_to_tag']
             
             # Transform chain: field -> tag -> camera -> robot
-            field_to_camera = field_to_tag.transformBy(camera_to_tag.inverse())
-            field_to_robot = field_to_camera.transformBy(camera_to_robot_transform)
+            field_to_camera = field_to_tag.transform_by(camera_to_tag.inverse())
+            field_to_robot = field_to_camera.transform_by(camera_to_robot_transform)
             
             robot_poses.append(field_to_robot)
             weights.append(obs['weight'])
@@ -345,9 +350,11 @@ class MultiTagLocalizer:
 
 ### FRC Field Layout Integration
 
+> **2027 `robotpy-apriltag` Status:** `AprilTagFieldLayout` is currently absent in `robotpy-apriltag 2027.1.0b1`. Until it is restored upstream, load the WPILib field layout JSON manually (as shown below) or wrap a dictionary of `int -> Pose3d` tag poses.
+
 ```python
 import json
-from wpimath.geometry import Pose3d, Translation3d, Rotation3d
+from wpimath import Pose3d, Quaternion, Rotation3d, Translation3d
 
 class FieldLayout:
     def __init__(self, layout_file=None):
@@ -378,10 +385,12 @@ class FieldLayout:
             )
             
             rotation = Rotation3d(
-                pose_data['rotation']['quaternion']['X'],
-                pose_data['rotation']['quaternion']['Y'],
-                pose_data['rotation']['quaternion']['Z'],
-                pose_data['rotation']['quaternion']['W']
+                Quaternion(
+                    pose_data['rotation']['quaternion']['W'],
+                    pose_data['rotation']['quaternion']['X'],
+                    pose_data['rotation']['quaternion']['Y'],
+                    pose_data['rotation']['quaternion']['Z'],
+                )
             )
             
             self.tags[tag_id] = Pose3d(translation, rotation)
@@ -621,17 +630,18 @@ class CompetitionAprilTagSystem:
         if pose.translation().norm() > 15:  # Unreasonably far
             return False
         
-        # Check temporal consistency
+        # Check temporal consistency (timestamps in seconds; convert RobotController.get_time() * 1e-9)
         tag_id = detection.tag_id
         if tag_id in self.last_valid_poses:
-            last_pose = self.last_valid_poses[tag_id]
+            last_entry = self.last_valid_poses[tag_id]
+            last_pose = last_entry['pose']
             current_pose = pose
             
             movement = last_pose.translation().distance(current_pose.translation())
-            time_diff = detection.timestamp - last_pose.timestamp
+            time_diff = detection.timestamp - last_entry['timestamp']
             
             # Robot can't move faster than 5 m/s
-            if movement / time_diff > 5.0:
+            if time_diff > 0 and movement / time_diff > 5.0:
                 return False
         
         # Update pose history
@@ -644,3 +654,7 @@ class CompetitionAprilTagSystem:
 ```
 
 AprilTags provide the foundation for accurate robot localization in FRC, enabling autonomous navigation and precise game piece manipulation. Proper implementation requires careful attention to camera calibration, detection parameters, and pose estimation algorithms.
+
+For more details, see the [WPILib AprilTag Introduction](https://docs.wpilib.org/en/stable/docs/software/vision-processing/apriltag/apriltag-intro.html).
+
+{{#authors lmaxwell24}}

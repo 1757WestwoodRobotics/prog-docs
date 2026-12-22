@@ -1,6 +1,6 @@
 # Vision Systems
 
-Vision processing is a critical component in modern FRC robots, enabling autonomous targeting, field localization, and game piece detection. Team 1757 uses multiple vision solutions depending on the competition requirements and available hardware.
+Vision processing is a critical component in modern FRC robots, enabling autonomous targeting, field localization, and game piece detection. Instead of running heavy image processing on the main robot controller, we offload camera math to dedicated coprocessors (like Limelight or a Raspberry Pi running PhotonVision) and send lightweight target data over NetworkTables 4 (`ntcore`). Team 1757 uses multiple vision solutions depending on competition requirements and available hardware.
 
 ## Vision System Architecture
 
@@ -74,73 +74,80 @@ sequenceDiagram
 - **Sensor fusion**: Combining vision with odometry for robust localization
 - **Field mapping**: Using known target positions for global positioning
 
-### Data Processing Pipeline
-
-```mermaid
-flowchart LR
-    A[Camera Input] --> B[Image Preprocessing]
-    B --> C[Feature Detection]
-    C --> D[Target Validation]
-    D --> E[Pose Calculation]
-    E --> F[NetworkTables Output]
-    
-    B --> B1[Exposure Control]
-    B --> B2[Color Conversion]
-    C --> C1[Contour Finding]
-    C --> C2[AprilTag Detection]
-    D --> D1[Area Filtering]
-    D --> D2[Aspect Ratio Check]
-    E --> E1[solvePnP]
-    E --> E2[Transform to Field]
-```
-
 ## Integration with Robot Code
 
-### NetworkTables Communication
-```python
-# Vision data subscription in robot code
-from networktables import NetworkTables as nt
+### NetworkTables 4 (`ntcore`) Communication
 
-class VisionSubsystem(commands2.SubsystemBase):
-    def __init__(self):
+In RobotPy 2027, the legacy `networktables` (`pynetworktables`) package is removed. Use `ntcore` (`NetworkTableInstance`) with typed topic subscribers and `commands2.Subsystem`. Notice that NT4 sample timestamps (`sample.time` and `get_last_change()`) and `RobotController.get_time()` are in **nanoseconds** (multiply by `1e-9` to convert to seconds).
+
+```python
+import commands2
+from ntcore import NetworkTableInstance
+from wpilib import RobotController
+
+
+class VisionSubsystem(commands2.Subsystem):
+    def __init__(self) -> None:
         super().__init__()
-        self.limelight = nt.getTable("limelight")
-        self.photonvision = nt.getTable("photonvision")
-        
-    def get_target_data(self):
-        # Get targeting data from Limelight
-        tv = self.limelight.getNumber("tv", 0)  # Valid target
-        tx = self.limelight.getNumber("tx", 0)  # Horizontal offset
-        ty = self.limelight.getNumber("ty", 0)  # Vertical offset
-        ta = self.limelight.getNumber("ta", 0)  # Target area
-        
-        return {"valid": tv, "x_offset": tx, "y_offset": ty, "area": ta}
-    
-    def get_pose_estimate(self):
-        # Get robot pose from AprilTag detection
-        return self.photonvision.getNumberArray("robotPose", [0,0,0,0,0,0])
+        inst = NetworkTableInstance.get_default()
+        self.limelight = inst.get_table("limelight")
+        self.photonvision = inst.get_table("photonvision")
+
+        # Subscribe to NT4 topics once during initialization
+        self.tv_sub = self.limelight.get_integer_topic("tv").subscribe(0)
+        self.tx_sub = self.limelight.get_double_topic("tx").subscribe(0.0)
+        self.ty_sub = self.limelight.get_double_topic("ty").subscribe(0.0)
+        self.ta_sub = self.limelight.get_double_topic("ta").subscribe(0.0)
+        self.pose_sub = self.photonvision.get_double_array_topic("robotPose").subscribe(
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        )
+
+    def get_target_data(self) -> dict:
+        # Bite 1: Read latest values from NT4 subscribers
+        return {
+            "valid": self.tv_sub.get() == 1,
+            "x_offset": self.tx_sub.get(),
+            "y_offset": self.ty_sub.get(),
+            "area": self.ta_sub.get(),
+            "timestamp_s": self.tx_sub.get_last_change() * 1e-9,
+        }
+
+    def get_pose_estimate(self) -> list[float]:
+        # Bite 2: Read robot pose from AprilTag detection
+        return self.pose_sub.get()
+
+    def is_connected(self) -> bool:
+        age_ms = (RobotController.get_time() - self.tv_sub.get_last_change()) / 1_000_000.0
+        return age_ms < 250.0
 ```
 
 ### Auto-Alignment Commands
+
+In RobotPy 2027, commands subclass `commands2.Command` (not `CommandBase`), override `is_finished()` in `snake_case`, and import `PIDController` directly from the flattened `wpimath` module.
+
 ```python
-class AlignToTarget(commands2.CommandBase):
-    def __init__(self, drivetrain, vision):
+from wpimath import PIDController
+
+
+class AlignToTarget(commands2.Command):
+    def __init__(self, drivetrain, vision: VisionSubsystem) -> None:
         super().__init__()
         self.drivetrain = drivetrain
         self.vision = vision
-        self.rotation_controller = PIDController(0.05, 0, 0.003)
-        
-    def execute(self):
+        self.rotation_controller = PIDController(0.05, 0.0, 0.003)
+        self.add_requirements(drivetrain)
+
+    def execute(self) -> None:
         target_data = self.vision.get_target_data()
         if target_data["valid"]:
             rotation_speed = self.rotation_controller.calculate(
-                target_data["x_offset"], 0
+                target_data["x_offset"], 0.0
             )
-            self.drivetrain.arcade_drive(0, rotation_speed)
-        
-    def isFinished(self):
+            self.drivetrain.arcade_drive(0.0, rotation_speed)
+
+    def is_finished(self) -> bool:
         target_data = self.vision.get_target_data()
-        return abs(target_data["x_offset"]) < 2.0  # Within 2 degrees
+        return target_data["valid"] and abs(target_data["x_offset"]) < 2.0  # Within 2 degrees
 ```
 
 ## Performance Considerations
@@ -177,4 +184,8 @@ class AlignToTarget(commands2.CommandBase):
 - **Camera stream**: Monitor raw camera feed
 - **Processed overlay**: Visualize detection results
 - **NetworkTables viewer**: Monitor data transmission
-- **Field visualization**: Plot robot pose and targets
+- **Field visualization**: Plot robot pose and targets in AdvantageScope
+
+For official references, see the [WPILib Vision Processing docs](https://docs.wpilib.org/en/stable/docs/software/vision-processing/index.html) and [RobotPy ntcore API](https://robotpy.readthedocs.io/).
+
+{{#authors lmaxwell24}}

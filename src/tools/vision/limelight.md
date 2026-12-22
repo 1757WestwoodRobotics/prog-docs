@@ -84,38 +84,60 @@ flowchart TD
 
 ## Robot Integration
 
-### NetworkTables Data Structure
+### NetworkTables 4 (`ntcore`) Data Structure
+
+In RobotPy 2027, `networktables` (`pynetworktables`) and `SmartDashboard` are removed. Subscribe to Limelight keys through `ntcore.NetworkTableInstance` topics, and note that `RobotController.get_time()` and NT4 `get_last_change()` return **nanoseconds** (divide by `1_000_000.0` for milliseconds, or multiply by `1e-9` for seconds).
 
 ```python
-import networktables as nt
-from wpilib import SmartDashboard
+from ntcore import NetworkTableInstance
+from wpilib import RobotController
+
 
 class LimelightVision:
-    def __init__(self):
-        self.table = nt.NetworkTables.getTable("limelight")
-        
-    def get_values(self):
-        """
-        Get all Limelight values in a single call for efficiency
-        """
+    def __init__(self, table_name: str = "limelight") -> None:
+        self.table = NetworkTableInstance.get_default().get_table(table_name)
+
+        # Subscribe to Limelight NT4 topics
+        self.tv_sub = self.table.get_integer_topic("tv").subscribe(0)
+        self.tx_sub = self.table.get_double_topic("tx").subscribe(0.0)
+        self.ty_sub = self.table.get_double_topic("ty").subscribe(0.0)
+        self.ta_sub = self.table.get_double_topic("ta").subscribe(0.0)
+        self.ts_sub = self.table.get_double_topic("ts").subscribe(0.0)
+        self.tl_sub = self.table.get_double_topic("tl").subscribe(0.0)
+        self.tshort_sub = self.table.get_double_topic("tshort").subscribe(0.0)
+        self.tlong_sub = self.table.get_double_topic("tlong").subscribe(0.0)
+        self.thoriz_sub = self.table.get_double_topic("thoriz").subscribe(0.0)
+        self.tvert_sub = self.table.get_double_topic("tvert").subscribe(0.0)
+
+        # Publishers for Limelight control
+        self.pipeline_pub = self.table.get_double_topic("pipeline").publish()
+        self.led_mode_pub = self.table.get_double_topic("ledMode").publish()
+        self.cam_mode_pub = self.table.get_double_topic("camMode").publish()
+
+    def is_connected(self) -> bool:
+        age_ms = (RobotController.get_time() - self.tl_sub.get_last_change()) / 1_000_000.0
+        return age_ms < 250.0
+
+    def get_values(self) -> dict[str, float | int]:
+        """Get all Limelight values from NT4 subscribers."""
         return {
-            "tv": self.table.getNumber("tv", 0),      # Valid target (0 or 1)
-            "tx": self.table.getNumber("tx", 0),      # Horizontal offset (-27 to 27 degrees)
-            "ty": self.table.getNumber("ty", 0),      # Vertical offset (-20.5 to 20.5 degrees)
-            "ta": self.table.getNumber("ta", 0),      # Target area (0 to 100% of image)
-            "ts": self.table.getNumber("ts", 0),      # Target skew/rotation (-90 to 0 degrees)
-            "tl": self.table.getNumber("tl", 0),      # Latency (ms)
-            "tshort": self.table.getNumber("tshort", 0), # Shorter side length
-            "tlong": self.table.getNumber("tlong", 0),   # Longer side length
-            "thoriz": self.table.getNumber("thoriz", 0), # Horizontal side length
-            "tvert": self.table.getNumber("tvert", 0),   # Vertical side length
+            "tv": self.tv_sub.get(),          # Valid target (0 or 1)
+            "tx": self.tx_sub.get(),          # Horizontal offset (-27 to 27 degrees)
+            "ty": self.ty_sub.get(),          # Vertical offset (-20.5 to 20.5 degrees)
+            "ta": self.ta_sub.get(),          # Target area (0 to 100% of image)
+            "ts": self.ts_sub.get(),          # Target skew/rotation (-90 to 0 degrees)
+            "tl": self.tl_sub.get(),          # Latency (ms)
+            "tshort": self.tshort_sub.get(),  # Shorter side length
+            "tlong": self.tlong_sub.get(),    # Longer side length
+            "thoriz": self.thoriz_sub.get(),  # Horizontal side length
+            "tvert": self.tvert_sub.get(),    # Vertical side length
         }
-    
-    def set_pipeline(self, pipeline_number):
-        """Switch between vision pipelines (0-9)"""
-        self.table.putNumber("pipeline", pipeline_number)
-    
-    def set_led_mode(self, mode):
+
+    def set_pipeline(self, pipeline_number: int) -> None:
+        """Switch between vision pipelines (0-9)."""
+        self.pipeline_pub.set(float(pipeline_number))
+
+    def set_led_mode(self, mode: int) -> None:
         """
         Control LED state:
         0: Use pipeline default
@@ -123,15 +145,15 @@ class LimelightVision:
         2: Force blink
         3: Force on
         """
-        self.table.putNumber("ledMode", mode)
-    
-    def set_camera_mode(self, mode):
+        self.led_mode_pub.set(float(mode))
+
+    def set_camera_mode(self, mode: int) -> None:
         """
         Control camera mode:
         0: Vision processing
         1: Driver camera (exposure and color balance optimized)
         """
-        self.table.putNumber("camMode", mode)
+        self.cam_mode_pub.set(float(mode))
 ```
 
 ### Distance Calculation
@@ -167,8 +189,13 @@ class DistanceCalculator:
 ### Advanced Targeting Commands
 
 ```python
-class AdvancedLimelightAlign(commands2.CommandBase):
-    def __init__(self, drivetrain, limelight, target_distance=2.0):
+import commands2
+from pykit.logger import Logger
+from wpimath import PIDController
+
+
+class AdvancedLimelightAlign(commands2.Command):
+    def __init__(self, drivetrain, limelight: LimelightVision, target_distance: float = 2.0) -> None:
         super().__init__()
         self.drivetrain = drivetrain
         self.limelight = limelight
@@ -182,18 +209,18 @@ class AdvancedLimelightAlign(commands2.CommandBase):
         self.rotation_tolerance = 2.0  # degrees
         self.distance_tolerance = 0.1  # meters
         
-        self.addRequirements(drivetrain)
+        self.add_requirements(drivetrain)
     
-    def initialize(self):
+    def initialize(self) -> None:
         self.limelight.set_pipeline(0)  # Use targeting pipeline
         self.limelight.set_led_mode(3)  # Turn on LEDs
         
-    def execute(self):
+    def execute(self) -> None:
         values = self.limelight.get_values()
         
         if values["tv"] == 1:  # Valid target detected
             # Calculate desired outputs
-            rotation_speed = self.rotation_pid.calculate(values["tx"], 0)
+            rotation_speed = self.rotation_pid.calculate(values["tx"], 0.0)
             
             # Distance-based forward speed
             current_distance = self.limelight.calculate_distance(values["ty"])
@@ -203,19 +230,19 @@ class AdvancedLimelightAlign(commands2.CommandBase):
             
             # Apply speed limits and deadbands
             rotation_speed = max(-0.5, min(0.5, rotation_speed))
-            forward_speed = max(-0.3, min(0.3, forward_speed)
+            forward_speed = max(-0.3, min(0.3, forward_speed))
             
             self.drivetrain.arcade_drive(forward_speed, rotation_speed)
             
-            # Log data for debugging
-            SmartDashboard.putNumber("LL Distance", current_distance)
-            SmartDashboard.putNumber("LL TX", values["tx"])
-            SmartDashboard.putNumber("LL TY", values["ty"])
+            # Log data with PyKit for AdvantageScope
+            Logger.record_output("Vision/Limelight/Distance", current_distance)
+            Logger.record_output("Vision/Limelight/TX", values["tx"])
+            Logger.record_output("Vision/Limelight/TY", values["ty"])
         else:
             # No target - stop robot
-            self.drivetrain.arcade_drive(0, 0)
+            self.drivetrain.arcade_drive(0.0, 0.0)
     
-    def isFinished(self):
+    def is_finished(self) -> bool:
         values = self.limelight.get_values()
         if values["tv"] != 1:
             return False
@@ -228,9 +255,9 @@ class AdvancedLimelightAlign(commands2.CommandBase):
         
         return angle_aligned and distance_aligned
     
-    def end(self, interrupted):
+    def end(self, interrupted: bool) -> None:
         self.limelight.set_led_mode(1)  # Turn off LEDs
-        self.drivetrain.arcade_drive(0, 0)
+        self.drivetrain.arcade_drive(0.0, 0.0)
 ```
 
 ## Multi-Pipeline Strategy
@@ -302,15 +329,18 @@ class VisionPipelineManager:
 
 ### Diagnostic Tools
 ```python
+from pykit.logger import Logger
+
+
 class LimelightDiagnostics:
-    def __init__(self, limelight):
+    def __init__(self, limelight: LimelightVision) -> None:
         self.limelight = limelight
     
-    def log_vision_data(self):
+    def log_vision_data(self) -> None:
         values = self.limelight.get_values()
-        SmartDashboard.putBoolean("LL Has Target", values["tv"] == 1)
-        SmartDashboard.putNumber("LL Latency", values["tl"])
-        SmartDashboard.putNumber("LL Area", values["ta"])
+        Logger.record_output("Vision/Limelight/HasTarget", values["tv"] == 1)
+        Logger.record_output("Vision/Limelight/LatencyMs", values["tl"])
+        Logger.record_output("Vision/Limelight/Area", values["ta"])
         
         # Performance metrics
         if values["tl"] > 50:
@@ -338,3 +368,5 @@ class LimelightDiagnostics:
 - [ ] Validate distance calculations
 
 For detailed setup instructions and advanced features, refer to the official [Limelight documentation](https://docs.limelightvision.io/).
+
+{{#authors lmaxwell24}}
