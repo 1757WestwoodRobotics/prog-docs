@@ -51,4 +51,27 @@ class Student(Human):
 student_john = Student("John", 22, "67890")
 student_john.say("I have an exam tomorrow.") # => Student John says: I have an exam tomorrow.
 ```
+
+### Quick Preview: `@dataclass` and `Enum` (Used Heavily in RobotPy)
+In RobotPy, you'll frequently see two helpful Python class patterns:
+- **`@dataclass`**: Automatically writes `__init__` for classes whose main job is holding data (like `PIDGains` or PyKit `@autolog` inputs).
+- **`Enum`**: Defines a fixed set of named choices (like `RobotMode.REAL` / `SIMULATION` / `REPLAY`) so you never mistype strings.
+
+```py
+from dataclasses import dataclass
+from enum import Enum, auto
+
+class DriveMode(Enum):
+    FIELD_RELATIVE = auto()
+    ROBOT_RELATIVE = auto()
+
+@dataclass(frozen=True)
+class PIDGains:
+    p: float
+    i: float = 0.0
+    d: float = 0.0
+
+gains = PIDGains(p=0.1, d=0.01)
+print(gains, DriveMode.FIELD_RELATIVE)
+```
 {{#authors lmaxwell24}}

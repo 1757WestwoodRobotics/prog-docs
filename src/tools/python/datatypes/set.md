@@ -1,6 +1,4 @@
 # Set
-
-## TODO: write more than just learnxinyminutes
 ```py
 # Sets store ... well sets
 empty_set = set()
@@ -67,7 +65,8 @@ print(2 in filled_set)   # => True
 print(10 in filled_set)  # => False
 
 # Make a one layer deep copy
-print(filled_set = some_set.copy())  # filled_set is {1, 2, 3, 4, 5}
+filled_set = some_set.copy()         # filled_set is {1, 2, 3, 4}
+print(filled_set)
 print(filled_set is some_set)        # => False
 ```
 

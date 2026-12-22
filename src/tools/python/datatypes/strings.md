@@ -60,17 +60,17 @@ We can call a couple functions on things of `string` type
 ```py
 # str.index(n) returns the index of the first found substring `n` in a string,
 # raises a ValueError if index does not exist. (We will talk more exceptions in a later section).
-str = 'robor'
-print(str.index('ro')) # => 0
-print(str[0])       # => r
+word = 'robor'
+print(word.index('ro')) # => 0
+print(word[0])          # => r
 
-print(str.index('bor')) # => 2
-print(str[2])       # => b
+print(word.index('bor')) # => 2
+print(word[2])           # => b
 ```
 
 ```py
 # str.isalnum() returns 'True' if characters in the string are alphanumeric
-# (i.e. is a number of letter) and there is at least one character.
+# (i.e. is a number or letter) and there is at least one character.
 str1 = 'robor123'
 str2 = '""'
 str3 = '' # strings can have no characters! (this is an empty string)
@@ -81,17 +81,17 @@ print(str3.isalnum()) # => False
 ```
 
 ```py
-# str.upper() returns returns a copy of the string with all the cased characters converted to uppercase.
+# str.upper() returns a copy of the string with all the cased characters converted to uppercase.
 str1 = 'ww1757'
-print(str1.upper())) # => 'WW1757'
+print(str1.upper()) # => 'WW1757'
 print(str1) # => 'ww1757'
 # note the original string is unaffected as str.upper() returns a copy!
 ```
 
 ```py
-# str.lower() returns returns a copy of the string with all the cased characters converted to lowercase.
+# str.lower() returns a copy of the string with all the cased characters converted to lowercase.
 str1 = 'WestWood1757'
-print(str1.lower())) # => 'westwood1757'
+print(str1.lower()) # => 'westwood1757'
 print(str1) # => 'WestWood1757'
 # note the original string is unaffected as str.lower() returns a copy!
 ```

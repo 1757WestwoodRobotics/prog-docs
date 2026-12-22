@@ -55,7 +55,7 @@ we can also take splices from a given index onwards, or from a given index up un
 a = [1,2,3,4,5,6,7,8,9,10]
 
 print(a[1:]) # [2,3,4,5,6,7,8,9,10]
-print(a[:7]) # [1,2,3,4,5,6]
+print(a[:7]) # [1,2,3,4,5,6,7]
 
 print(a[:])  # [1,2,3,4,5,6,7,8,9,10] 
 #this is valid! Its actually the fastest way to copy the elements
@@ -74,10 +74,10 @@ print(a[0:-1]) # => [1,2,3,4]
 print(a[-2:2]) # [] there are no elements between 4 and 2, in that order
 ```  
 
-strings as lists
+strings as sequences
 ---
 
-Strings are actually just lists of characters!
+Strings behave like lists in many ways (indexing, slicing, `len`), though unlike lists they cannot be modified in place!
 ```py
 stringy = "Stringy McStringFace"
 print(stringy[0:7]) # => Stringy
@@ -110,11 +110,11 @@ li = [0,2,4,6,8]
 print(li.index(0)) # => 0
 print(li[0])       # => 0
 
-print(li.index[2]) # => 1
+print(li.index(2)) # => 1
 print(li[1])       # => 2
 ```
 
-We can also add things onto a list with the `append` keyword
+We can also add things onto a list with the `append` method
 
 ```py
 li = [0,2,4,6,8]
@@ -123,11 +123,11 @@ li.append(10)   # Adds on the element "10" to the end
 print(li)       # => [0,2,4,6,8,10]
 ```
 
-If we want to put elements in a specific location, we can use the `insert` keyword, its usage is `li.insert(index, value)`
+If we want to put elements in a specific location, we can use the `insert` method, its usage is `li.insert(index, value)`
 
-we can remove elements with the `del` keyword
+we can remove elements with the `del` statement
 
-We can also remove the first instance of an element with  the `remove` method, usage of `li.remove(index)`
+We can also remove the first instance of an element with the `remove` method, usage `li.remove(value)`
 ```py
 li = [1,3,4]
 print(li)      # => [1,3,4]
@@ -211,7 +211,7 @@ b.append(9) # modifying b
 print(a) # => [5,6,7,8,9]
 print(b) # => [5,6,7,8,9]
 
-b.append(10) # modifying a again 
+b.append(10) # modifying b again 
 
 print(a) # => [5,6,7,8,9,10]
 print(b) # => [5,6,7,8,9,10]
@@ -220,7 +220,7 @@ print(b) # => [5,6,7,8,9,10]
 # modifying one modifies both
 ```
 
-If we wanted to copy values, but maintain the independance of the lists so that modifying one does not modify the other, we would need to manually iterate through each list. This can be done cleanly with loops, which we will discuss in the loops section. Note that `==` checks if two lists have the same values and length, whereas a new keyword `is` checks if two variables point to the same list. This is dicsussed more in conditionals below.
+If we wanted to copy values, but maintain the independence of the lists so that modifying one does not modify the other, we can use `b = a.copy()` or `b = a[:]`. Note that `==` checks if two lists have the same values and length, whereas a new keyword `is` checks if two variables point to the same list. This is discussed more in conditionals below.
 
 
 ### At this point, try out [challenge 2](../challenges/2.md)!

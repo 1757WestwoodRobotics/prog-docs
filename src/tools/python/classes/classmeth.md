@@ -20,9 +20,9 @@ class Human:
 		return cls.species
 
 i = Human(name="Ian") # just like with functions, you can have positional arguments for the __init__
-i.say("Hi")            # Ian: hi
+i.say("Hi")            # Ian: Hi
 j = Human("Joel")
-j.say("Hi")            # Joey: hi
+j.say("Hi")            # Joel: Hi
 
 i.say(i.get_species()) # Ian: H. sapiens
 j.say(j.get_species()) # Joel: H. sapiens

@@ -46,6 +46,6 @@ e, d = d, e  # d is now 5 and e is now 4
 ```
 
 ## So why would you want to use a tuple?
-To put it shortly, tuples are really good when you are using static typing, as they have specified length and types of each parameter that doesn't change, which means that
+To put it shortly, tuples are really good when you want a fixed-size group of values that shouldn't accidentally change (like `(x, y)` coordinates or RGB colors), and when using type hints to specify the exact type of each position (e.g., `tuple[int, str]`).
 
 {{#authors lmaxwell24}}

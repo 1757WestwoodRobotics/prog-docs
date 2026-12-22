@@ -1,7 +1,5 @@
 # Iterators, and list comprehension
 
-## TODO: cleanup
-
 ```py
 # We can use list comprehensions for nice maps and filters
 # List comprehension stores the output as a list (which itself may be nested).
@@ -16,8 +14,8 @@ print({x: x**2 for x in range(5)})                # => {0: 0, 1: 1, 2: 4, 3: 9, 
 we can use the `reversed` function to take a given `iterable` and reverse it
 
 ```py
-print(list(range(5)))           # => [4,3,2,1,0]
-print(list(reversed(range(5)))) # => [4,3,2,1,0]
+print(list(range(5)))           # => [0, 1, 2, 3, 4]
+print(list(reversed(range(5)))) # => [4, 3, 2, 1, 0]
 ```
 
 {{#authors lmaxwell24}}

@@ -24,13 +24,13 @@ a          =                    1
 a=                       1
 ```
 
-Unlike other languages, python will dynamically infer the datatype (i.e. you don't have to predeclare a type like in Java or C/C++) for a given variable. Ever since python 3.6 you can also explicitly mark the type, but at runtime it will ignore these markers. For programming best practices it is recommended that you assign types in the following manner:
+Unlike other languages, python will dynamically infer the datatype (i.e. you don't have to predeclare a type like in Java or C/C++) for a given variable. Since Python 3.6 you can also add **type hints** (which editors like VS Code and tools like `mypy` check for you, while Python ignores them at runtime). For programming best practices it is recommended that you add type hints in the following manner:
 
 ```py,norepl
 a: int = 1
 ```
 
-this will tell your IDE (a place where you edit code, such as VS Code) that it should expect the type of `a` to be an `int` or integer. Despite explicitly being told, Python will not explicitly throw any error if you set a variable to a different type at runtime
+this will tell your IDE (a place where you edit code, such as VS Code) that it should expect the type of `a` to be an `int` or integer. Despite explicitly being told, Python will not throw an error if you set a variable to a different type at runtime
 
 ```py
 a: int = 1  # set the variable a to be an int with value 1
@@ -39,7 +39,7 @@ a = "hi"    # change the value and of `a` at runtime
 print(a)    # => hi
 ```
 
-It is good code practice to have types be static as it helps significantly with the debugging process
+It is good code practice to keep a variable's type consistent (using type hints) as it helps significantly with the debugging process
 
 ---
 

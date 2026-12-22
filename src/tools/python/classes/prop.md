@@ -25,8 +25,8 @@ person = Human("Alice", 30)
 # Access the age property just like an attribute
 print(person.age)
 ```
-```python
-#Output:
+```text
+Output:
 Getting age...
 30
 ```

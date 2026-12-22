@@ -1,5 +1,4 @@
 ## Dictionaries
-# TODO: CLEANUP
 
 ```py
 # Dictionaries store mappings from keys to values
@@ -92,7 +91,7 @@ Adding to a dictionary
 filled_dict = {"one": 1, "two": 2, "three": 3, "five": 5}
 print(filled_dict)
 
-filled_dict.update({"four":4})  # => {"one": 1, "two": 2, "three": 3, "four": 4}
+filled_dict.update({"four":4})  # => {"one": 1, "two": 2, "three": 3, "five": 5, "four": 4}
 print(filled_dict)
 
 filled_dict["four"] = 4         # another way to add to dict

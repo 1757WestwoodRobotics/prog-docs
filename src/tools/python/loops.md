@@ -30,7 +30,7 @@ for i in range(5):
 
 just like in conditional statements, loops are indent sensitive, the following should produce an error
 
-```py
+```py,norepl
 for i in range(6):
 print("hi") # indentation error!!!
 ```
@@ -42,7 +42,7 @@ Lets break down each part of the `for` loop
 - `i` we are defining a variable with name `i` to run through this loop
 - `in` just another part of the syntax in a `for` loop
 - `range(6)` creates an iterator that goes from 0 through 5 (6 is exclusive). We will talk about the difference between an iterator and a list in a future chapter. 
-	- For the purposes of a loop, all lists are iterables, but not all iterables are lists. You can't call `range(6)[0]` like you can `[1,2,3,4][0]` If you wish to treat any iterable as a list, just wrap it in a `list` function like so:
+	- For the purposes of a loop, all lists are iterables, but not all iterables are lists. A `range` does not store every number in memory like a list (you can't `.append()` to it), though if you wish to turn any iterable into a list, just wrap it in `list()` like so:
 
 ```py
 a = range(6)

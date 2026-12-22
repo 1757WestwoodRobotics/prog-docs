@@ -57,6 +57,22 @@ x, y = swap(x, y)     # => x = 2, y = 1
 print(x,y)
 ```
 
+## Type Hints on Functions (Recommended for RobotPy)
+Just like variables, functions can include **type hints** for their parameters and return value (using `->`). You will see these everywhere in Team 1757's RobotPy code, including `| None` (may return nothing) and `Callable` (a function passed as an argument):
+
+```py
+from collections.abc import Callable
+
+def multiply(x: float, scale: float = 1.0) -> float:
+    return x * scale
+
+def apply_twice(fn: Callable[[float], float], value: float) -> float:
+    return fn(fn(value))
+
+print(multiply(3.0, 2.0))                  # => 6.0
+print(apply_twice(lambda n: n + 1, 5.0))   # => 7.0
+```
+
 ## After this,  try out [Challenge 5](./challenges/5.md)
 
 {{#authors lmaxwell24}}

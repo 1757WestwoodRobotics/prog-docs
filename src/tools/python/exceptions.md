@@ -14,7 +14,7 @@ index = int(input())   # This can error, they don't enter an int
 print(shopping[index]) # This can error, the index they selected doesn't exist 
 ```
 
-We can use a `try/catch` block in order to handle different exceptions. The syntax is as follows:
+We can use a `try/except` block in order to handle different exceptions. The syntax is as follows:
 
 ```py,norepl
 try:
@@ -63,7 +63,7 @@ while not validInput: # we want to keep retrying
 		print("Invalid index, please try again")
 ```
 
-If we don't care about the specific error and want to just catch all errors, we can use the class that both inherit from (we'll learn about what that means), `Exception`
+If we want a fallback handler that catches other errors and prints what went wrong, we can catch `Exception` (which specific errors inherit from—we'll learn what that means in classes). Avoid silently ignoring `Exception` without printing or logging it, or bugs become hard to find:
 
 ```py
 shopping = ["Bananas", "Tomatoes", "Potatoes", "Carrots"]
