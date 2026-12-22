@@ -1,11 +1,17 @@
 # Welcome to 1757
-this set of documents is intended to be both a teaching platform as well as a resource for future generations to learn about how we do programming on this team.
+This set of documents is intended to be both a teaching platform and a reference for future generations to learn how we do programming on Team 1757.
 
-If you want to know "how do I run robot code" just start with [installation](./installation.md)
+If you want to know **"how do I run robot code?"**, start with [installation](./installation.md).
 
-Warning: When writing and testing out your code on this site, you may encounter issues with python depending on your browser. If any problems pop up just try reloading the site.
+### Our 2027 Programming Stack
+If you are joining the programming subteam in 2027, here are the core tools you will use day to day:
+- **[`2027-Biocore`](https://github.com/1757WestwoodRobotics/2027-Biocore)** — Our 2027 robot codebase built on **RobotPy 2027** (`Python >= 3.12`) and `OpMode`s / command-based subsystems.
+- **[`uv`](https://docs.astral.sh/uv/)** — Fast Python package and virtual environment manager (`pyproject.toml` + `uv.lock`) used to install RobotPy and deploy code.
+- **[`PyKit`](https://github.com/1757WestwoodRobotics/PyKit)** — Our logging, NT4 telemetry, and deterministic match-replay framework (see the [PyKit guide](./tools/robotpy/pykit.md)).
+- **[AdvantageScope](https://docs.advantagescope.org/)** — Log viewer and 2D/3D field visualizer for analyzing `.wpilog` files and replaying matches (see [AdvantageScope](./tools/robotpy/ascope.md)).
+- **[Elastic](https://frc-elastic.gitbook.io/docs)** — Our live driver-station dashboard for match timers, preflight checks, and alerts (see [Elastic](./tools/robotpy/elastic.md)).
 
-More to come! 
+> **Note:** When writing and testing out Python code directly on this site, you may encounter browser-specific issues. If anything stops working, try reloading the page.
 
 ---
 ## General Resources
@@ -51,6 +57,11 @@ More to come!
 | [2023 Robot Code](https://github.com/1757WestwoodRobotics/2023-ChargedUp)                                                 | State-dependent lights, 3 jointed arm with inverse kinematics, simple state-driven intake, swerve drive                                                                                   |
 | [2024 Robot Code](https://github.com/1757WestwoodRobotics/2024-Crescendo)                                                 | Complex intake state system, full field vision system, multi motor shooter with angle alignment, contains first use of profiled motion control on motors, elevator and climber mechanisms |
 | [2025 Robot Code](https://github.com/1757WestwoodRobotics/2025-Reefscape)                                                 | Swerve, elevator, intake, full field vision system, auto alignment to piece, climber                                                                                                      |
+| [2027 Robot Code (`2027-Biocore`)](https://github.com/1757WestwoodRobotics/2027-Biocore)                                  | Team 1757's 2027 RobotPy codebase using `uv`, PyKit logging/replay, and SystemCore APIs                                                                                                   |
+| [PyKit](https://github.com/1757WestwoodRobotics/PyKit)                                                                    | Team 1757's Python logging, NT4 telemetry, and deterministic replay framework                                                                                                             |
+| [uv](https://docs.astral.sh/uv/)                                                                                          | Python package and virtual environment manager used for RobotPy 2027 (`pyproject.toml` / `uv.lock`)                                                                                       |
+| [AdvantageScope](https://docs.advantagescope.org/)                                                                        | Log analysis and 2D/3D field visualization tool for `.wpilog` files and PyKit replay                                                                                                      |
+| [Elastic Dashboard](https://frc-elastic.gitbook.io/docs)                                                                  | Live driver-station cockpit for gauges, match timers, field pose, and alerts                                                                                                              |
 | [Python day 1 video](https://youtu.be/mwcp9fiKrvQ)                                                                        | By Luke, introductory python lesson                                                                                                                                                       |
 | [The Missing Semester of your CS Education](https://missing.csail.mit.edu/2020/)                                          | Linux tutorial series                                                                                                                                                                     |
 | [Learning Python 4th edition](https://twitter.com/kirkdborne/status/1580756352666071040)                                  | Complete supplemental python tutorial book                                                                                                                                                |
